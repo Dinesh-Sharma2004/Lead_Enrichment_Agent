@@ -49,12 +49,13 @@ flowchart TD
 - Strips noise elements (`<script>`, `<style>`, `<svg>`, `<nav>`, `<footer>`, `<header>`, `<aside>`, `<iframe>`).
 - Extracts deduplicated clean text, drastically reducing token overhead.
 
-### 6. Groq LLM Integration & Schema Pre-normalization (`src/llm.py`)
-- Calls Groq API (`openai/gpt-oss-120b`).
-- Passes clean text alongside an explicit JSON Schema system prompt.
-- Employs `normalize_llm_json()` to handle lowercasing keys, unwrapping nested objects, and computing data confidence scores (0.0 to 1.0).
+### 6. Extraction with Groq (`src/llm.py`)
+
+- Sends cleaned website text and source URLs to Groq. The model selects short passages for the overview, audience, and product descriptions.
+- Checks the passages and contact values against the text sent from each cited URL. Email links are collected directly from the page where they appear, including when model extraction fails.
+- Reports a model rating and a separate measure of website coverage. The combined score is the lower of the two.
 
 ### 7. SerpAPI Enrichment (`src/search.py`)
 - Triggers fallback search when leadership data is missing from website pages.
 - Validates target company identity before searching to avoid generic search queries.
-- Merges external LinkedIn leadership data into the canonical output.
+- Accepts LinkedIn profile results whose search titles explicitly identify the target company and a leadership role. These entries link to the profile and do not count toward website coverage.

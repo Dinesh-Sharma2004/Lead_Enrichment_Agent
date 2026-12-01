@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Sparkles, Trash2, AlertCircle, Play, Bookmark } from "lucide-react";
+import { Trash2, AlertCircle } from "lucide-react";
 
 interface DomainInputProps {
   onEnrich: (domains: string[]) => void;
@@ -35,7 +35,7 @@ export function DomainInput({ onEnrich, isLoading, maxDomains = 3 }: DomainInput
   };
 
   const handleLoadSamples = () => {
-    setText(SAMPLE_DOMAINS.join("\n"));
+    setText(SAMPLE_DOMAINS.slice(0, maxDomains).join("\n"));
     setValidationError(null);
   };
 
@@ -57,7 +57,7 @@ export function DomainInput({ onEnrich, isLoading, maxDomains = 3 }: DomainInput
 
     if (domains.length > maxDomains) {
       setValidationError(
-        `Maximum ${maxDomains} domains allowed per batch to prevent serverless timeout. You submitted ${domains.length}.`
+        `Enter up to ${maxDomains} domains. You entered ${domains.length}.`
       );
       return;
     }
@@ -86,11 +86,10 @@ export function DomainInput({ onEnrich, isLoading, maxDomains = 3 }: DomainInput
       <div className="flex items-center justify-between mb-3">
         <div>
           <label htmlFor="domains-textarea" className="font-semibold text-slate-100 text-sm flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-sky-400" />
-            Target Company Domains
+            Company domains
           </label>
           <p className="text-xs text-slate-400 mt-0.5">
-            Enter up to {maxDomains} company website domains (one per line).
+            Enter up to {maxDomains} domains, one per line or separated by commas.
           </p>
         </div>
 
@@ -101,8 +100,7 @@ export function DomainInput({ onEnrich, isLoading, maxDomains = 3 }: DomainInput
             disabled={isLoading}
             className="text-xs px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors flex items-center gap-1.5"
           >
-            <Bookmark className="w-3 h-3 text-sky-400" />
-            Load Samples
+            Try examples
           </button>
 
           {text && (
@@ -142,11 +140,7 @@ export function DomainInput({ onEnrich, isLoading, maxDomains = 3 }: DomainInput
         </div>
       )}
 
-      <div className="mt-4 flex items-center justify-between gap-4">
-        <p className="text-xs text-slate-400 hidden sm:block">
-          Autonomous link crawling, BeautifulSoup cleaning &amp; Groq AI synthesis.
-        </p>
-
+      <div className="mt-4 flex justify-end">
         <button
           type="submit"
           disabled={isLoading || domainCount === 0}
@@ -155,13 +149,10 @@ export function DomainInput({ onEnrich, isLoading, maxDomains = 3 }: DomainInput
           {isLoading ? (
             <>
               <div className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
-              Enriching Pipeline...
+              Enriching…
             </>
           ) : (
-            <>
-              <Play className="w-4 h-4 fill-current" />
-              Enrich Companies
-            </>
+            "Enrich companies"
           )}
         </button>
       </div>

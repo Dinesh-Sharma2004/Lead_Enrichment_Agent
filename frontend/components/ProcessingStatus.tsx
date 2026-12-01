@@ -38,7 +38,7 @@ export function ProcessingStatus({ items, onCancel, isLoading }: ProcessingStatu
             <CheckCircle2 className="w-4 h-4 text-emerald-400" />
           )}
           <span className="font-semibold text-slate-100 text-sm">
-            {isLoading ? "Enrichment in Progress" : "Batch Processing Complete"}
+            {isLoading ? "Enriching companies" : "Batch status"}
           </span>
           <span className="text-xs font-mono text-slate-400">
             ({completedCount}/{total} processed)
@@ -52,7 +52,7 @@ export function ProcessingStatus({ items, onCancel, isLoading }: ProcessingStatu
             className="text-xs px-3 py-1 rounded-md bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 transition-colors flex items-center gap-1.5 font-medium"
           >
             <StopCircle className="w-3.5 h-3.5" />
-            Cancel Job
+            Cancel
           </button>
         )}
       </div>
@@ -95,7 +95,7 @@ export function ProcessingStatus({ items, onCancel, isLoading }: ProcessingStatu
             stageBadge = (
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-400">
                 <AlertTriangle className="w-3 h-3" />
-                Partial Extraction
+                Partial result
               </span>
             );
           } else if (item.stage === "Failed") {

@@ -141,6 +141,23 @@ def test_streaming_success_and_failure_isolation():
                 assert completed_event["total"] == 2
 
 
+def test_partial_contacts_stream_even_without_model_confidence():
+    result = CompanyIntelligence(
+        domain="valid.com",
+        extraction_status="Partial - Model unavailable",
+        contact_points=[{"value": "info@valid.com", "source_url": "https://valid.com/contact"}],
+    )
+    with (
+        patch("backend.main.process_domain", new=AsyncMock(return_value=result)),
+        patch("src.browser.BrowserManager.start", new=AsyncMock()),
+        patch("src.browser.BrowserManager.stop", new=AsyncMock()),
+    ):
+        response = client.post("/api/enrich/stream", json={"domains": ["valid.com"]})
+    assert response.status_code == 200
+    assert "event: domain_completed" in response.text
+    assert "info@valid.com" in response.text
+
+
 def test_missing_api_credentials_in_health(monkeypatch):
     """Verify health endpoint accurately reports when credentials are unset."""
     monkeypatch.delenv("GROQ_API_KEY", raising=False)

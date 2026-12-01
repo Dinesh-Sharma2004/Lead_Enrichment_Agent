@@ -23,7 +23,7 @@ class ContactPoint(BaseModel):
 class CompanyIntelligence(BaseModel):
     domain: str = Field(default="", description="The company's domain name.")
     company_name: str = Field(default="Unknown", description="The official name of the company.")
-    company_overview: str = Field(default="", description="Exactly two concise sentences describing what the company does.")
+    company_overview: str = Field(default="", description="A short passage from the website describing what the company does.")
     overview_source_url: str = Field(default="", description="The primary URL used to determine the company overview.")
     target_audience: str = Field(default="", description="Description of the target audience or ideal customer profile.")
     target_audience_source_url: str = Field(default="", description="The URL used to determine the target audience.")
@@ -31,7 +31,7 @@ class CompanyIntelligence(BaseModel):
     contact_points: List[ContactPoint] = Field(default_factory=list, description="Public contact emails or phone numbers.")
     leadership: List[Leader] = Field(default_factory=list, description="Key leadership or team members.")
     llm_confidence_score: float = Field(default=0.0, description="LLM self-assessed confidence score between 0.0 and 1.0.")
-    heuristic_confidence_score: float = Field(default=0.0, description="Heuristic rule-based confidence score between 0.0 and 1.0.")
+    heuristic_confidence_score: float = Field(default=0.0, description="Weighted coverage of fields supported by the company website.")
     confidence_score: float = Field(default=0.0, description="Final confidence score (minimum of LLM and heuristic scores).")
     confidence_rationale: str = Field(default="", description="Short rationale for the confidence assessment.")
     extraction_status: str = Field(default="Success", description="Status of the extraction, e.g., 'Success', 'Partial - Missing Leadership', etc.")

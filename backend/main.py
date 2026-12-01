@@ -249,7 +249,7 @@ async def enrich_stream(request: Request, body: EnrichRequest):
                     logger.warning(f"Batch timeout budget ({BATCH_TIMEOUT_SECONDS}s) reached. Aborting domain {domain}.")
                     timeout_fallback = CompanyIntelligence(
                         domain=domain,
-                        company_name=domain.split(".")[0].capitalize(),
+                        company_name=domain,
                         company_overview="",
                         extraction_status="Failed - Execution timeout budget reached.",
                         confidence_score=0.0,
@@ -276,7 +276,7 @@ async def enrich_stream(request: Request, body: EnrichRequest):
                     # Execute domain enrichment pipeline
                     intel: CompanyIntelligence = await process_domain(domain, browser_manager)
                     
-                    if "Failed" in intel.extraction_status or intel.confidence_score == 0.0:
+                    if intel.extraction_status.startswith("Failed"):
                         failure_count += 1
                         yield format_sse("domain_failed", {
                             "domain": domain,
@@ -296,18 +296,17 @@ async def enrich_stream(request: Request, body: EnrichRequest):
                     failure_count += 1
                     err_fallback = CompanyIntelligence(
                         domain=domain,
-                        company_name=domain.split(".")[0].capitalize(),
+                        company_name=domain,
                         company_overview="",
-                        extraction_status=f"Failed - Internal error processing domain: {str(exc)[:100]}",
+                        extraction_status="Failed - Unexpected enrichment error",
                         confidence_score=0.0,
                         llm_confidence_score=0.0,
                         heuristic_confidence_score=0.0,
-                        confidence_rationale=f"Error encountered: {str(exc)[:100]}",
                     )
                     yield format_sse("domain_failed", {
                         "domain": domain,
                         "status": "failed",
-                        "error": str(exc)[:200],
+                        "error": "Unexpected enrichment error.",
                         "result": err_fallback.model_dump(),
                     })
 

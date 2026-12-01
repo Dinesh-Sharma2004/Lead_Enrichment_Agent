@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ExternalLink, CheckCircle2, AlertCircle } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 
 interface EvidenceBadgeProps {
   sourceUrl?: string | null;
@@ -20,37 +20,21 @@ export function isValidHttpUrl(stringToTest?: string | null): boolean {
 }
 
 export function EvidenceBadge({ sourceUrl, grounded = true, label }: EvidenceBadgeProps) {
-  const isUrl = isValidHttpUrl(sourceUrl);
-
+  if (!sourceUrl || !isValidHttpUrl(sourceUrl)) return null;
+  const url = new URL(sourceUrl);
   return (
-    <div className="inline-flex items-center gap-1.5 flex-wrap text-xs">
-      {grounded ? (
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-          <CheckCircle2 className="w-3 h-3" />
-          Verified Grounded
-        </span>
-      ) : (
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">
-          <AlertCircle className="w-3 h-3" />
-          Ungrounded / Search Fallback
-        </span>
-      )}
-
-      {sourceUrl && isUrl ? (
-        <a
-          href={sourceUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 underline underline-offset-2 transition-colors max-w-[240px] truncate"
-          title={sourceUrl}
-        >
-          <span>{label || new URL(sourceUrl).pathname || sourceUrl}</span>
-          <ExternalLink className="w-2.5 h-2.5 flex-shrink-0" />
-        </a>
-      ) : sourceUrl ? (
-        <span className="text-slate-400 font-mono text-[11px]">{sourceUrl}</span>
-      ) : null}
-    </div>
+    <a
+      href={sourceUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex items-center gap-1 text-xs text-sky-400 hover:text-sky-300 underline underline-offset-2 max-w-full"
+      title={sourceUrl}
+    >
+      <span className="truncate">
+        {label || (grounded ? `${url.hostname}${url.pathname === "/" ? "" : url.pathname}` : "Unconfirmed source")}
+      </span>
+      <ExternalLink className="w-2.5 h-2.5 flex-shrink-0" aria-hidden />
+    </a>
   );
 }
 

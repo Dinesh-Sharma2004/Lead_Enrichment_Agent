@@ -3,7 +3,6 @@ from bs4 import BeautifulSoup
 BLOCKED_MARKERS = [
     "access denied",
     "attention required",
-    "cloudflare",
     "captcha",
     "verify you are human",
     "just a moment...",

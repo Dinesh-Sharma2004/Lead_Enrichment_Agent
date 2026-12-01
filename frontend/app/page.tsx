@@ -13,13 +13,11 @@ import { ProcessingStatus } from "@/components/ProcessingStatus";
 import { CompanyCard } from "@/components/CompanyCard";
 import { ExportResults } from "@/components/ExportResults";
 import {
-  Bot,
   FileCode2,
   Activity,
   AlertCircle,
   Database,
   ExternalLink,
-  ShieldAlert,
 } from "lucide-react";
 
 export default function Home() {
@@ -80,7 +78,13 @@ export default function Home() {
           setStatusItems((prev) =>
             prev.map((item) =>
               item.domain === data.domain
-                ? { ...item, stage: "Completed", result: data.result }
+                ? {
+                    ...item,
+                    stage: data.result.extraction_status.startsWith("Partial")
+                      ? "Partial extraction"
+                      : "Completed",
+                    result: data.result,
+                  }
                 : item
             )
           );
@@ -144,7 +148,7 @@ export default function Home() {
     setIsLoading(false);
     setStatusItems((prev) =>
       prev.map((item) =>
-        item.stage === "Completed" || item.stage === "Failed"
+        item.stage === "Completed" || item.stage === "Partial extraction" || item.stage === "Failed"
           ? item
           : { ...item, stage: "Failed", error: "Cancelled by user" }
       )
@@ -156,22 +160,7 @@ export default function Home() {
       {/* Header / Navbar */}
       <header className="border-b border-slate-800/80 bg-slate-950/70 backdrop-blur sticky top-0 z-40">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-sky-500/10 text-sky-400 border border-sky-500/20">
-              <Bot className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="font-bold text-base tracking-tight text-slate-100 flex items-center gap-2">
-                Lead Enrichment Agent
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-400 font-mono border border-sky-500/20 font-medium">
-                  v2.0
-                </span>
-              </h1>
-              <p className="text-xs text-slate-400 hidden sm:block">
-                Turn company websites into structured, evidence-backed intelligence.
-              </p>
-            </div>
-          </div>
+          <h1 className="font-bold text-base tracking-tight text-slate-100">Lead Enrichment</h1>
 
           <div className="flex items-center gap-3">
             {/* Backend connection pill */}
@@ -187,10 +176,10 @@ export default function Home() {
               <Activity className="w-3.5 h-3.5" />
               <span>
                 {health
-                  ? "FastAPI Backend Ready"
+                  ? "API online"
                   : healthChecked
-                  ? "Backend Offline"
-                  : "Checking Backend..."}
+                  ? "API offline"
+                  : "Checking API…"}
               </span>
             </div>
 
@@ -224,7 +213,7 @@ export default function Home() {
           <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-sm flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-rose-400 flex-shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <h4 className="font-semibold text-rose-200">Pipeline Communication Error</h4>
+              <h2 className="font-semibold text-rose-200">Couldn’t load results</h2>
               <p className="text-xs text-rose-300/90 leading-relaxed">{streamError}</p>
             </div>
           </div>
@@ -243,11 +232,11 @@ export default function Home() {
             <div className="flex items-center gap-2">
               <Database className="w-4 h-4 text-sky-400" />
               <h2 className="font-bold text-slate-100 text-base">
-                Enriched Corporate Intelligence
+                Company results
               </h2>
               {results.length > 0 && (
                 <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 font-mono">
-                  {results.length} companies
+                  {results.length}
                 </span>
               )}
             </div>
@@ -270,10 +259,7 @@ export default function Home() {
             !isLoading && (
               <div className="p-12 text-center rounded-xl border border-dashed border-slate-800 bg-slate-900/30 space-y-2">
                 <Database className="w-8 h-8 text-slate-600 mx-auto" />
-                <h3 className="font-medium text-slate-300 text-sm">No Companies Enriched Yet</h3>
-                <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  Submit up to 3 domains above to crawl their websites, clean HTML, and extract structured B2B corporate intelligence.
-                </p>
+                <p className="text-sm text-slate-400">Results will appear here.</p>
               </div>
             )
           )}

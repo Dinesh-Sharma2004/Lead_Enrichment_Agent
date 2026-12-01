@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Lead Enrichment Agent | Corporate Intelligence Engine",
+  title: "Lead Enrichment",
   description:
-    "Turn company websites into structured, evidence-backed B2B corporate intelligence using autonomous link discovery, content cleaning, and Groq LLMs.",
+    "Find company descriptions, products, leadership, and public contacts with links to their sources.",
 };
 
 export default function RootLayout({
