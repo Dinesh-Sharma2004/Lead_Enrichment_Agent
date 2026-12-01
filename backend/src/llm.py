@@ -247,6 +247,9 @@ async def extract_structured_data(
                 }}],
                 tool_choice={"type": "function", "function": {"name": tool_name}},
             )
+    except groq.AuthenticationError:
+        logger.warning("Groq rejected the configured credentials for %s", domain)
+        return set_extraction_status(intel, "Groq authentication failed. Check GROQ_API_KEY.")
     except groq.APIError as error:
         logger.warning("Groq extraction failed for %s (%s)", domain, type(error).__name__)
         return set_extraction_status(intel, "Model request failed")

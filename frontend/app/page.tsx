@@ -1,34 +1,37 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   CompanyIntelligence,
+  BatchStatus,
   DomainStatusItem,
   BackendHealthResponse,
 } from "@/lib/types";
 import { checkBackendHealth } from "@/lib/api";
 import { streamEnrichment } from "@/lib/sse";
 import { DomainInput } from "@/components/DomainInput";
-import { ProcessingStatus } from "@/components/ProcessingStatus";
-import { CompanyCard } from "@/components/CompanyCard";
-import { ExportResults } from "@/components/ExportResults";
+import { ReviewWorkspace } from "@/components/ReviewWorkspace";
 import {
-  FileCode2,
-  Activity,
   AlertCircle,
-  Database,
   ExternalLink,
+  PanelsTopLeft,
 } from "lucide-react";
 
 export default function Home() {
   const [health, setHealth] = useState<BackendHealthResponse | null>(null);
   const [healthChecked, setHealthChecked] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [batchStatus, setBatchStatus] = useState<BatchStatus>("idle");
   const [statusItems, setStatusItems] = useState<DomainStatusItem[]>([]);
   const [results, setResults] = useState<CompanyIntelligence[]>([]);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [showDomainInput, setShowDomainInput] = useState(true);
+  const [batchId, setBatchId] = useState(0);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const entryRef = useRef<HTMLDivElement>(null);
+  const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
+  const focusAfterChange = useRef(false);
+  const isLoading = batchStatus === "running";
 
   useEffect(() => {
     async function loadHealth() {
@@ -39,12 +42,31 @@ export default function Home() {
     loadHealth();
   }, []);
 
+  useLayoutEffect(() => {
+    if (!focusAfterChange.current) return;
+    focusAfterChange.current = false;
+    if (showDomainInput) entryRef.current?.querySelector("textarea")?.focus();
+    else reviewHeadingRef.current?.focus();
+  }, [showDomainInput]);
+
+  const saveResult = (company: CompanyIntelligence) => {
+    setResults((prev) => prev.some((item) => item.domain === company.domain)
+      ? prev.map((item) => item.domain === company.domain ? company : item)
+      : [...prev, company]);
+  };
+
   const handleStartEnrichment = async (domains: string[]) => {
-    setIsLoading(true);
+    if (abortControllerRef.current) return;
+    focusAfterChange.current = true;
+    setShowDomainInput(false);
+    setBatchId((id) => id + 1);
+    setResults([]);
+    setBatchStatus("running");
     setStreamError(null);
 
     // Initialize domain status items
-    const initialStatuses: DomainStatusItem[] = domains.map((domain) => ({
+    const batchDomains = Array.from(new Set(domains));
+    const initialStatuses: DomainStatusItem[] = batchDomains.map((domain) => ({
       domain,
       stage: "Queued",
     }));
@@ -53,19 +75,28 @@ export default function Home() {
     // Setup AbortController for cancel capability
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    const isCurrentBatch = () => abortControllerRef.current === controller;
+    const finishBatch = (status: "completed" | "error", message: string | null = null) => {
+      if (!isCurrentBatch()) return;
+      abortControllerRef.current = null;
+      setStreamError(message);
+      setBatchStatus(status);
+    };
 
     await streamEnrichment(
-      domains,
+      batchDomains,
       {
         onStarted: (data) => {
+          if (!isCurrentBatch()) return;
           setStatusItems(
             data.domains.map((d) => ({
               domain: d,
-              stage: "Discovering pages",
+              stage: "Queued",
             }))
           );
         },
         onDomainStarted: (data) => {
+          if (!isCurrentBatch()) return;
           setStatusItems((prev) =>
             prev.map((item) =>
               item.domain === data.domain
@@ -75,6 +106,7 @@ export default function Home() {
           );
         },
         onDomainCompleted: (data) => {
+          if (!isCurrentBatch()) return;
           setStatusItems((prev) =>
             prev.map((item) =>
               item.domain === data.domain
@@ -89,16 +121,10 @@ export default function Home() {
             )
           );
 
-          // Add or replace completed company result immediately
-          setResults((prev) => {
-            const exists = prev.some((c) => c.domain === data.domain);
-            if (exists) {
-              return prev.map((c) => (c.domain === data.domain ? data.result : c));
-            }
-            return [data.result, ...prev];
-          });
+          saveResult(data.result);
         },
         onDomainFailed: (data) => {
+          if (!isCurrentBatch()) return;
           setStatusItems((prev) =>
             prev.map((item) =>
               item.domain === data.domain
@@ -112,159 +138,81 @@ export default function Home() {
             )
           );
 
-          // Still preserve the failed record so the user can inspect details
-          if (data.result) {
-            setResults((prev) => {
-              const exists = prev.some((c) => c.domain === data.domain);
-              if (exists) {
-                return prev.map((c) => (c.domain === data.domain ? data.result : c));
-              }
-              return [data.result, ...prev];
-            });
-          }
+          if (data.result) saveResult(data.result);
         },
-        onCompleted: () => {
-          setIsLoading(false);
-          abortControllerRef.current = null;
-        },
-        onError: (errMsg) => {
-          setStreamError(errMsg);
-          setIsLoading(false);
-          abortControllerRef.current = null;
-        },
+        onCompleted: () => finishBatch("completed"),
+        onError: (message) => finishBatch("error", message),
       },
       controller.signal
     );
 
-    setIsLoading(false);
-    abortControllerRef.current = null;
+    finishBatch("error", "The connection closed before the batch finished.");
   };
 
   const handleCancel = () => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
-    }
-    setIsLoading(false);
-    setStatusItems((prev) =>
-      prev.map((item) =>
-        item.stage === "Completed" || item.stage === "Partial extraction" || item.stage === "Failed"
-          ? item
-          : { ...item, stage: "Failed", error: "Cancelled by user" }
-      )
-    );
+    const controller = abortControllerRef.current;
+    if (!controller) return;
+    abortControllerRef.current = null;
+    controller.abort();
+    setBatchStatus("cancelled");
   };
 
   return (
-    <main className="min-h-screen pb-16 bg-[#0b0f19] text-slate-100">
-      {/* Header / Navbar */}
-      <header className="border-b border-slate-800/80 bg-slate-950/70 backdrop-blur sticky top-0 z-40">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <h1 className="font-bold text-base tracking-tight text-slate-100">Lead Enrichment</h1>
-
-          <div className="flex items-center gap-3">
-            {/* Backend connection pill */}
-            <div
-              className={`px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1.5 ${
-                health
-                  ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
-                  : healthChecked
-                  ? "bg-rose-500/10 text-rose-400 border-rose-500/20"
-                  : "bg-slate-800 text-slate-400 border-slate-700"
-              }`}
-            >
-              <Activity className="w-3.5 h-3.5" />
-              <span>
-                {health
-                  ? "API online"
-                  : healthChecked
-                  ? "API offline"
-                  : "Checking API…"}
-              </span>
-            </div>
-
-            {/* Swagger API docs link */}
-            <a
-              href="/api/docs"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="p-1.5 sm:px-2.5 sm:py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium border border-slate-700 transition-colors flex items-center gap-1.5"
-              title="Open FastAPI Swagger Documentation"
-            >
-              <FileCode2 className="w-4 h-4 text-sky-400" />
-              <span className="hidden sm:inline">API Docs</span>
-              <ExternalLink className="w-3 h-3 text-slate-400 hidden sm:inline" />
-            </a>
-          </div>
+    <main className="flex min-h-dvh flex-col lg:h-dvh">
+      <header className="sticky top-0 z-40 shrink-0 border-b border-slate-200 bg-white">
+        <div className="flex h-14 items-center gap-3 px-4 sm:gap-6 sm:px-7">
+          <h1 className="page-enter flex min-w-0 items-center gap-2 text-sm font-bold tracking-tight sm:gap-3 sm:text-xl">
+            <PanelsTopLeft className="h-5 w-5 shrink-0 text-[var(--accent)] sm:h-6 sm:w-6" aria-hidden />
+            Lead Enrichment
+          </h1>
+          <span className="hidden h-6 border-l border-slate-200 sm:block" aria-hidden />
+          <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium sm:text-sm">
+            <span className={`h-2 w-2 rounded-full ${health ? "bg-green-600" : healthChecked ? "bg-rose-600" : "bg-slate-400"}`} aria-hidden />
+            {health ? "API online" : healthChecked ? "API offline" : "Checking API…"}
+          </span>
+          <a
+            href="/api/docs"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-[var(--accent)] hover:underline sm:ml-2"
+            aria-label="API docs"
+          >
+            <span className="hidden sm:inline">API docs</span>
+            <ExternalLink className="h-4 w-4" aria-hidden />
+          </a>
         </div>
       </header>
 
-      {/* Main Container */}
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-8 space-y-6">
-        {/* Domain Input Section */}
+      <div ref={entryRef} hidden={!showDomainInput} className="shrink-0 border-b border-slate-200 bg-slate-50 px-4 py-5 sm:px-7">
         <DomainInput
           onEnrich={handleStartEnrichment}
           isLoading={isLoading}
           maxDomains={health?.environment?.MAX_DOMAINS_PER_REQUEST || 3}
         />
-
-        {/* Stream Error Alert */}
-        {streamError && (
-          <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-sm flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-rose-400 flex-shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <h2 className="font-semibold text-rose-200">Couldn’t load results</h2>
-              <p className="text-xs text-rose-300/90 leading-relaxed">{streamError}</p>
-            </div>
-          </div>
-        )}
-
-        {/* Live Processing Status Panel */}
-        <ProcessingStatus
-          items={statusItems}
-          onCancel={handleCancel}
-          isLoading={isLoading}
-        />
-
-        {/* Results Section */}
-        <section className="space-y-4 pt-2">
-          <div className="flex items-center justify-between flex-wrap gap-3">
-            <div className="flex items-center gap-2">
-              <Database className="w-4 h-4 text-sky-400" />
-              <h2 className="font-bold text-slate-100 text-base">
-                Company results
-              </h2>
-              {results.length > 0 && (
-                <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 font-mono">
-                  {results.length}
-                </span>
-              )}
-            </div>
-
-            <ExportResults companies={results} />
-          </div>
-
-          {/* Result Cards List */}
-          {results.length > 0 ? (
-            <div className="space-y-3">
-              {results.map((comp, idx) => (
-                <CompanyCard
-                  key={`${comp.domain}-${idx}`}
-                  company={comp}
-                  defaultExpanded={idx === 0}
-                />
-              ))}
-            </div>
-          ) : (
-            !isLoading && (
-              <div className="p-12 text-center rounded-xl border border-dashed border-slate-800 bg-slate-900/30 space-y-2">
-                <Database className="w-8 h-8 text-slate-600 mx-auto" />
-                <p className="text-sm text-slate-400">Results will appear here.</p>
-              </div>
-            )
-          )}
-        </section>
       </div>
+
+      {streamError && (
+        <div role="alert" className="flex shrink-0 items-start gap-3 border-b border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900 sm:px-7">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+          <div className="min-w-0">
+            <p className="font-semibold">Couldn’t complete enrichment</p>
+            <p className="break-words">{streamError}</p>
+          </div>
+        </div>
+      )}
+
+      <ReviewWorkspace
+        key={batchId}
+        headingRef={reviewHeadingRef}
+        items={statusItems}
+        onCancel={handleCancel}
+        onNewBatch={showDomainInput ? undefined : () => {
+          focusAfterChange.current = true;
+          setShowDomainInput(true);
+        }}
+        status={batchStatus}
+        companies={results}
+      />
     </main>
   );
 }

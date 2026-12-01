@@ -50,8 +50,12 @@ export async function streamEnrichment(
     let errorDetail = `Server returned HTTP ${response.status}`;
     try {
       const errJson = await response.json();
-      if (errJson && errJson.detail) {
-        errorDetail = errJson.detail;
+      const detail: unknown = errJson?.detail;
+      if (typeof detail === "string" && detail.trim()) {
+        errorDetail = detail;
+      } else if (Array.isArray(detail)) {
+        const messages = detail.flatMap((entry) => typeof entry?.msg === "string" ? [entry.msg] : []);
+        if (messages.length) errorDetail = messages.join(". ");
       }
     } catch {
       // ignore JSON parse failure on non-JSON error
@@ -76,17 +80,17 @@ export async function streamEnrichment(
 
       buffer += decoder.decode(value, { stream: true });
 
-      // SSE frames are delimited by double newline
-      let delimiterIndex: number;
-      while ((delimiterIndex = buffer.indexOf("\n\n")) !== -1) {
-        const rawEvent = buffer.slice(0, delimiterIndex);
-        buffer = buffer.slice(delimiterIndex + 2);
+      let delimiter: RegExpExecArray | null;
+      while ((delimiter = /\r?\n\r?\n/.exec(buffer)) !== null) {
+        const rawEvent = buffer.slice(0, delimiter.index);
+        buffer = buffer.slice(delimiter.index + delimiter[0].length);
 
         parseAndDispatchEvent(rawEvent, callbacks);
       }
     }
 
     // Flush any remaining buffered frame
+    buffer += decoder.decode();
     if (buffer.trim()) {
       parseAndDispatchEvent(buffer, callbacks);
     }
@@ -107,23 +111,22 @@ export async function streamEnrichment(
 }
 
 function parseAndDispatchEvent(rawEvent: string, callbacks: StreamCallbacks) {
-  const lines = rawEvent.split("\n");
+  const lines = rawEvent.split(/\r?\n/);
   let eventType = "message";
-  let dataStr = "";
+  const dataLines: string[] = [];
 
   for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith("event:")) {
-      eventType = trimmed.slice(6).trim();
-    } else if (trimmed.startsWith("data:")) {
-      dataStr = trimmed.slice(5).trim();
+    if (line.startsWith("event:")) {
+      eventType = line.slice(6).trim();
+    } else if (line.startsWith("data:")) {
+      dataLines.push(line.slice(5).replace(/^ /, ""));
     }
   }
 
-  if (!dataStr) return;
+  if (!dataLines.length) return;
 
   try {
-    const data = JSON.parse(dataStr);
+    const data = JSON.parse(dataLines.join("\n"));
 
     switch (eventType) {
       case "started":
@@ -145,7 +148,7 @@ function parseAndDispatchEvent(rawEvent: string, callbacks: StreamCallbacks) {
         break;
     }
   } catch (parseError) {
-    console.error("Failed to parse SSE JSON payload:", dataStr, parseError);
+    console.error("Could not read enrichment event:", eventType, parseError);
   }
 }
 

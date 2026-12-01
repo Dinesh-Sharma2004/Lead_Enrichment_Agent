@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Trash2, AlertCircle } from "lucide-react";
+import { Trash2, AlertCircle, LoaderCircle, Play } from "lucide-react";
 
 interface DomainInputProps {
   onEnrich: (domains: string[]) => void;
@@ -10,24 +10,15 @@ interface DomainInputProps {
 }
 
 const SAMPLE_DOMAINS = ["stripe.com", "supabase.com", "postman.com"];
+const DOMAIN_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
 
 export function DomainInput({ onEnrich, isLoading, maxDomains = 3 }: DomainInputProps) {
   const [text, setText] = useState<string>("");
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  const parseDomains = (raw: string): string[] => {
-    return raw
-      .split(/[\n,]+/)
-      .map((d) =>
-        d
-          .trim()
-          .toLowerCase()
-          .replace(/^https?:\/\//, "")
-          .split("/")[0]
-          .split("?")[0]
-      )
-      .filter((d) => Boolean(d) && d.includes("."));
-  };
+  const entries = text.split(/[\n,]+/).map((entry) => entry.trim()).filter(Boolean);
+  const normalized = entries.map((entry) => entry.toLowerCase().replace(/^https?:\/\//, "").split(/[/?#:]/, 1)[0]);
+  const domains = Array.from(new Set(normalized));
 
   const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setText(e.target.value);
@@ -46,19 +37,11 @@ export function DomainInput({ onEnrich, isLoading, maxDomains = 3 }: DomainInput
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     setValidationError(null);
-
-    const domains = parseDomains(text);
 
     if (domains.length === 0) {
       setValidationError("Please enter at least one valid domain (e.g. stripe.com).");
-      return;
-    }
-
-    if (domains.length > maxDomains) {
-      setValidationError(
-        `Enter up to ${maxDomains} domains. You entered ${domains.length}.`
-      );
       return;
     }
 
@@ -69,26 +52,35 @@ export function DomainInput({ onEnrich, isLoading, maxDomains = 3 }: DomainInput
         d.startsWith("127.") ||
         d.startsWith("192.168.") ||
         d.startsWith("10.") ||
-        d.includes("metadata.google.internal")
+        d === "metadata.google.internal"
     );
     if (invalid) {
       setValidationError(`Domain '${invalid}' is a private or restricted destination.`);
       return;
     }
 
+    const invalidIndex = normalized.findIndex((domain) => !DOMAIN_PATTERN.test(domain));
+    if (invalidIndex !== -1) {
+      setValidationError(`Enter a valid domain for “${entries[invalidIndex]}”.`);
+      return;
+    }
+    if (domains.length > maxDomains) {
+      setValidationError(`Enter up to ${maxDomains} domains. You entered ${domains.length}.`);
+      return;
+    }
     onEnrich(domains);
   };
 
-  const domainCount = parseDomains(text).length;
+  const domainCount = domains.filter((domain) => DOMAIN_PATTERN.test(domain)).length;
 
   return (
-    <form onSubmit={handleSubmit} className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-lg">
-      <div className="flex items-center justify-between mb-3">
+    <form onSubmit={handleSubmit} className="dashboard-panel page-enter mx-auto max-w-3xl p-4 sm:p-5">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <label htmlFor="domains-textarea" className="font-semibold text-slate-100 text-sm flex items-center gap-2">
+          <label htmlFor="domains-textarea" className="text-sm font-semibold">
             Company domains
           </label>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p id="domains-hint" className="mt-0.5 text-xs text-slate-600">
             Enter up to {maxDomains} domains, one per line or separated by commas.
           </p>
         </div>
@@ -98,7 +90,7 @@ export function DomainInput({ onEnrich, isLoading, maxDomains = 3 }: DomainInput
             type="button"
             onClick={handleLoadSamples}
             disabled={isLoading}
-            className="text-xs px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors flex items-center gap-1.5"
+            className="secondary-button"
           >
             Try examples
           </button>
@@ -108,9 +100,9 @@ export function DomainInput({ onEnrich, isLoading, maxDomains = 3 }: DomainInput
               type="button"
               onClick={handleClear}
               disabled={isLoading}
-              className="text-xs px-2.5 py-1 rounded-md bg-slate-800/80 hover:bg-rose-950/60 text-slate-400 hover:text-rose-400 border border-slate-700 hover:border-rose-800 transition-colors flex items-center gap-1"
+              className="secondary-button"
             >
-              <Trash2 className="w-3 h-3" />
+              <Trash2 className="w-3 h-3" aria-hidden />
               Clear
             </button>
           )}
@@ -125,17 +117,19 @@ export function DomainInput({ onEnrich, isLoading, maxDomains = 3 }: DomainInput
           placeholder="e.g.&#10;stripe.com&#10;notion.so&#10;linear.app"
           rows={4}
           disabled={isLoading}
-          className="w-full bg-slate-950/90 text-slate-100 font-mono text-sm rounded-lg border border-slate-800 focus:border-sky-500 focus:ring-1 focus:ring-sky-500 p-3.5 outline-none resize-y placeholder:text-slate-400"
+          aria-invalid={Boolean(validationError)}
+          aria-describedby={validationError ? "domains-hint domains-error" : "domains-hint"}
+          className="block w-full resize-y rounded-lg border border-slate-300 bg-white p-3.5 pb-8 font-mono text-sm placeholder:text-slate-500 disabled:bg-slate-50"
         />
 
-        <div className="absolute right-3 bottom-3 text-[11px] font-mono text-slate-400 pointer-events-none">
+        <div className="absolute bottom-3 right-4 pointer-events-none text-xs tabular-nums text-slate-600">
           {domainCount} / {maxDomains} domains
         </div>
       </div>
 
       {validationError && (
-        <div className="mt-2.5 p-2.5 rounded-md bg-rose-500/10 border border-rose-500/20 text-xs text-rose-400 flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 flex-shrink-0" />
+        <div id="domains-error" role="alert" className="mt-2.5 p-2.5 rounded-md bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 flex-shrink-0" aria-hidden />
           <span>{validationError}</span>
         </div>
       )}
@@ -143,16 +137,20 @@ export function DomainInput({ onEnrich, isLoading, maxDomains = 3 }: DomainInput
       <div className="mt-4 flex justify-end">
         <button
           type="submit"
-          disabled={isLoading || domainCount === 0}
-          className="w-full sm:w-auto px-6 py-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm transition-all shadow-md shadow-sky-500/10 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+          disabled={isLoading || entries.length === 0}
+          aria-busy={isLoading}
+          className="run-button flex h-10 w-full items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:aria-[busy=false]:opacity-60 sm:w-44"
         >
           {isLoading ? (
             <>
-              <div className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
+              <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" aria-hidden />
               Enriching…
             </>
           ) : (
-            "Enrich companies"
+            <>
+              <Play className="h-4 w-4" aria-hidden />
+              Run enrichment
+            </>
           )}
         </button>
       </div>

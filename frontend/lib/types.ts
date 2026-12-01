@@ -40,6 +40,8 @@ export interface CompanyIntelligence {
   estimated_cost_usd: number;
 }
 
+export type BatchStatus = "idle" | "running" | "completed" | "cancelled" | "error";
+
 export type DomainProcessingStage =
   | "Queued"
   | "Discovering pages"

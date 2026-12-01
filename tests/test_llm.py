@@ -3,6 +3,8 @@ import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import groq
+import httpx
 import pytest
 
 from src import llm
@@ -111,6 +113,18 @@ def test_crawl_keeps_footer_email_on_empty_text_page_without_model(monkeypatch):
     assert intel.extraction_status == "Partial - Model unavailable"
     assert intel.all_processed_urls == [HOME, CONTACT]
     assert intel.contact_points[0].source_url == CONTACT
+
+
+def test_model_authentication_failure_preserves_crawled_sources(monkeypatch):
+    request = mock_extraction(monkeypatch, "{}")
+    request.side_effect = groq.AuthenticationError(
+        "Provider rejected the credential",
+        response=httpx.Response(401, request=httpx.Request("POST", "https://api.groq.com")),
+        body=None,
+    )
+    intel = asyncio.run(llm.extract_structured_data("example.com", {HOME: "Example Works"}))
+    assert intel.extraction_status == "Failed - Groq authentication failed. Check GROQ_API_KEY."
+    assert intel.all_processed_urls == [HOME]
 
 
 @pytest.mark.parametrize(("title", "url"), [

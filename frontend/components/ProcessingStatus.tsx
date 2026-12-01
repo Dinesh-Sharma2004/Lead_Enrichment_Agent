@@ -1,132 +1,80 @@
 "use client";
 
-import React from "react";
-import { DomainStatusItem } from "@/lib/types";
-import {
-  Loader2,
-  CheckCircle2,
-  AlertTriangle,
-  XCircle,
-  StopCircle,
-  Clock,
-} from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, CircleDot, Clock3, XCircle } from "lucide-react";
+import type { MouseEvent } from "react";
+import type { BatchStatus, CompanyIntelligence, DomainProcessingStage, DomainStatusItem } from "@/lib/types";
 
 interface ProcessingStatusProps {
   items: DomainStatusItem[];
-  onCancel: () => void;
-  isLoading: boolean;
+  companies: CompanyIntelligence[];
+  status: BatchStatus;
+  selectedDomain?: string;
+  onSelect: (domain: string, event: MouseEvent<HTMLButtonElement>) => void;
 }
 
-export function ProcessingStatus({ items, onCancel, isLoading }: ProcessingStatusProps) {
-  if (items.length === 0) return null;
+const terminalStages = {
+  Completed: { label: "Complete", Icon: CheckCircle2, color: "bg-green-100 text-green-900" },
+  "Partial extraction": { label: "Partial", Icon: AlertTriangle, color: "bg-amber-100 text-amber-900" },
+  Failed: { label: "Failed", Icon: XCircle, color: "bg-rose-100 text-rose-900" },
+};
 
-  const completedCount = items.filter(
-    (i) => i.stage === "Completed" || i.stage === "Partial extraction" || i.stage === "Failed"
-  ).length;
+export function isProcessed(stage: DomainProcessingStage): stage is keyof typeof terminalStages {
+  return Object.prototype.hasOwnProperty.call(terminalStages, stage);
+}
 
-  const total = items.length;
-  const progressPercent = Math.round((completedCount / total) * 100);
-
+export function DomainStatusBadge({ stage, status }: { stage: DomainProcessingStage; status?: BatchStatus }) {
+  const running = status === "running" && stage !== "Queued";
+  const { label, Icon, color } = isProcessed(stage) ? terminalStages[stage] : {
+    label: status === "cancelled" ? "Cancelled" : status === "error" ? "Interrupted" : running ? "Running" : stage,
+    Icon: running ? CircleDot : Clock3,
+    color: running ? "bg-blue-100 text-blue-900" : "bg-slate-100 text-slate-700",
+  };
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
-      {/* Header with Title and Cancel button */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          {isLoading ? (
-            <Loader2 className="w-4 h-4 text-sky-400 animate-spin" />
-          ) : (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          )}
-          <span className="font-semibold text-slate-100 text-sm">
-            {isLoading ? "Enriching companies" : "Batch status"}
-          </span>
-          <span className="text-xs font-mono text-slate-400">
-            ({completedCount}/{total} processed)
-          </span>
-        </div>
-
-        {isLoading && (
-          <button
-            type="button"
-            onClick={onCancel}
-            className="text-xs px-3 py-1 rounded-md bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 transition-colors flex items-center gap-1.5 font-medium"
-          >
-            <StopCircle className="w-3.5 h-3.5" />
-            Cancel
-          </button>
-        )}
-      </div>
-
-      {/* Progress Bar */}
-      <div className="w-full bg-slate-950 h-2 rounded-full overflow-hidden border border-slate-800">
-        <div
-          className={`h-full transition-all duration-300 ${
-            isLoading ? "bg-sky-500" : "bg-emerald-500"
-          }`}
-          style={{ width: `${progressPercent}%` }}
-        />
-      </div>
-
-      {/* Individual Domain Status Rows */}
-      <div className="space-y-2 pt-1">
-        {items.map((item, idx) => {
-          let stageBadge = (
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
-              <Clock className="w-3 h-3 text-slate-500" />
-              Queued
-            </span>
-          );
-
-          if (item.stage === "Discovering pages" || item.stage === "Extracting information" || item.stage === "Enriching leadership") {
-            stageBadge = (
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-400">
-                <Loader2 className="w-3 h-3 animate-spin" />
-                {item.stage}
-              </span>
-            );
-          } else if (item.stage === "Completed") {
-            stageBadge = (
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400">
-                <CheckCircle2 className="w-3 h-3" />
-                Completed
-              </span>
-            );
-          } else if (item.stage === "Partial extraction") {
-            stageBadge = (
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-400">
-                <AlertTriangle className="w-3 h-3" />
-                Partial result
-              </span>
-            );
-          } else if (item.stage === "Failed") {
-            stageBadge = (
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-400">
-                <XCircle className="w-3 h-3" />
-                Failed
-              </span>
-            );
-          }
-
-          return (
-            <div
-              key={idx}
-              className="flex items-center justify-between p-2.5 rounded-lg bg-slate-950/60 border border-slate-800/80 text-xs"
-            >
-              <div className="flex items-center gap-2">
-                <span className="font-mono font-medium text-slate-200">{item.domain}</span>
-                {item.error && (
-                  <span className="text-[11px] text-rose-400 truncate max-w-xs sm:max-w-md">
-                    ({item.error})
-                  </span>
-                )}
-              </div>
-
-              <div>{stageBadge}</div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    <span className={`inline-flex w-fit shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold leading-none ${color}`}>
+      <Icon className="h-3 w-3" aria-hidden />
+      {label}
+    </span>
   );
 }
 
+export function ProcessingStatus({ items, companies, status, selectedDomain, onSelect }: ProcessingStatusProps) {
+  const byDomain = new Map(companies.map((company) => [company.domain, company]));
+
+  return (
+    <div className="min-h-0 flex-1 lg:overflow-y-auto lg:overscroll-contain">
+      {items.length ? (
+        <ul className="divide-y divide-slate-200 border-b border-slate-200">
+          {items.map((item) => {
+            const company = byDomain.get(item.domain);
+            const content = (
+              <>
+                <span className="min-w-0 break-all text-sm sm:text-base">
+                  {company?.company_name && company.company_name !== item.domain && (
+                    <span className="sr-only">{company.company_name}, </span>
+                  )}
+                  {item.domain}
+                </span>
+                <DomainStatusBadge stage={item.stage} status={status} />
+                <ChevronRight className="company-chevron h-4 w-4 text-slate-500" aria-hidden />
+              </>
+            );
+            return (
+              <li key={item.domain} className={isProcessed(item.stage) ? "domain-finished" : undefined}>
+                {company ? (
+                  <button
+                    type="button"
+                    aria-current={item.domain === selectedDomain ? "true" : undefined}
+                    onClick={(event) => onSelect(item.domain, event)}
+                    className="company-row"
+                  >
+                    {content}
+                  </button>
+                ) : <div className="company-row">{content}</div>}
+              </li>
+            );
+          })}
+        </ul>
+      ) : <p className="px-5 py-4 text-sm text-slate-600">Run enrichment to see companies here.</p>}
+    </div>
+  );
+}

@@ -3,33 +3,212 @@
 @tailwind utilities;
 
 :root {
-  --foreground-rgb: 248, 250, 252;
-  --background-rgb: 11, 15, 25;
+  color-scheme: light;
+  --ink: #101936;
+  --accent: #0344df;
+  --accent-pressed: #0736b3;
 }
 
 body {
-  color: rgb(var(--foreground-rgb));
-  background: rgb(var(--background-rgb));
+  color: var(--ink);
+  background: #fff;
   min-height: 100vh;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
-/* Custom scrollbars for code and textareas */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+:where(button, a, textarea, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 
-::-webkit-scrollbar-track {
-  background: #0f172a;
+@layer components {
+  .dashboard-panel {
+    @apply rounded-xl border border-slate-200 bg-white;
+  }
+
+  .secondary-button {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60;
+  }
 }
 
-::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 3px;
+.page-enter {
+  animation: page-enter 240ms ease-out both;
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+.record-body {
+  animation: record-enter 140ms ease-out;
+}
+
+.company-row {
+  @apply relative grid min-h-14 w-full grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-2.5 px-4 py-3 text-left sm:px-5 lg:min-h-[62px];
+  transition: background-color 120ms ease;
+}
+
+button.company-row:hover {
+  background: #f1f5f9;
+}
+
+button.company-row:focus-visible {
+  z-index: 1;
+  outline-offset: -3px;
+}
+
+button.company-row[aria-current="true"] {
+  background: #e8f0ff;
+  box-shadow: inset 4px 0 var(--accent);
+  font-weight: 650;
+}
+
+.company-chevron {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+button.company-row:is(:hover, :focus-visible, [aria-current="true"]) .company-chevron {
+  opacity: 1;
+}
+
+.domain-finished {
+  position: relative;
+}
+
+.domain-finished::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: domain-finished 450ms ease-out;
+}
+
+.review-tabs::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 50%;
+  height: 3px;
+  background: var(--accent);
+  transition: transform 150ms ease;
+  pointer-events: none;
+}
+
+.review-tabs[data-tab="Evidence"]::after {
+  transform: translateX(100%);
+}
+
+.secondary-button:enabled:active {
+  background-color: #e4edff;
+  border-color: #8da9e8;
+}
+
+.run-button {
+  background-color: var(--accent);
+  transition: background-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+
+@media (hover: hover) {
+  .run-button:enabled:hover {
+    background-color: #063bca;
+    box-shadow: 0 4px 10px rgb(3 68 223 / 18%);
+    transform: translateY(-1px);
+  }
+}
+
+.run-button:enabled:active {
+  background-color: var(--accent-pressed);
+  box-shadow: none;
+  transform: translateY(0) scale(0.985);
+}
+
+.run-button[aria-busy="true"] {
+  background-color: #2855c6;
+}
+
+.batch-radar {
+  color: var(--accent);
+  background: radial-gradient(
+    circle,
+    #3c62bf 0 1.5px,
+    transparent 2.5px 22%,
+    #a9bfed 23% 24%,
+    transparent 25% 45%,
+    #a9bfed 46% 47%,
+    transparent 48% 67%,
+    #a9bfed 68% 69%,
+    #edf3ff 70%
+  ), #edf3ff;
+}
+
+.radar-sweep {
+  background: conic-gradient(from 0deg, transparent 0deg 290deg, rgb(3 68 223 / 22%) 358deg, currentColor 359deg 360deg);
+  animation: radar-sweep 9s linear infinite paused;
+}
+
+.batch-radar[data-running="true"] .radar-sweep {
+  animation-play-state: running;
+}
+
+.batch-progress-fill {
+  transform-origin: left center;
+  transition: transform 220ms ease-out;
+}
+
+.batch-progress-finished {
+  opacity: 0;
+  transition: opacity 150ms ease 220ms;
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes record-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes domain-finished {
+  from { background-color: rgb(51 136 99 / 14%); }
+  to { background-color: transparent; }
+}
+
+@keyframes radar-sweep {
+  to { transform: rotate(1turn); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter,
+  .record-body,
+  .domain-finished::after,
+  .radar-sweep {
+    animation: none;
+  }
+
+  .batch-progress-fill,
+  .batch-progress-finished,
+  .company-row,
+  .company-chevron,
+  .review-tabs::after,
+  .secondary-button,
+  .run-button {
+    transition: none;
+  }
+
+  .run-button:enabled:hover,
+  .run-button:enabled:active {
+    transform: none;
+  }
+}
+
+[role="tabpanel"]:focus-visible,
+h4[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 

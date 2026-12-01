@@ -1,99 +1,100 @@
-"use client";
+import type { CompanyIntelligence } from "@/lib/types";
+import { ConfidenceIndicator } from "./ConfidenceIndicator";
+import { EvidenceBadge, isValidHttpUrl } from "./EvidenceLinks";
 
-import { CompanyIntelligence } from "@/lib/types";
-import { EvidenceBadge, ProcessedUrlsList, isValidHttpUrl } from "./EvidenceLinks";
+type Field = {
+  title?: string;
+  value?: string;
+  source?: string;
+  grounded?: boolean;
+  profile?: string | null;
+};
 
-const sectionTitle = "text-sm font-semibold text-slate-200";
-const itemStyle = "rounded-lg border border-slate-800 p-3 space-y-1 min-w-0";
+export function CompanyDetails({ company, showEvidence }: { company: CompanyIntelligence; showEvidence: boolean }) {
+  const sections: { label: string; sourceTitle: string; fields: Field[] }[] = [
+    {
+      label: "Company overview",
+      sourceTitle: "Overview source",
+      fields: [{ value: company.company_overview, source: company.overview_source_url }],
+    },
+    {
+      label: "Target audience",
+      sourceTitle: "Audience source",
+      fields: [{ value: company.target_audience, source: company.target_audience_source_url }],
+    },
+    {
+      label: "Products",
+      sourceTitle: "Product source",
+      fields: company.products_services.map(({ name, description, source_url, grounded }) => ({
+        title: name, value: description, source: source_url, grounded,
+      })),
+    },
+    {
+      label: "Leadership",
+      sourceTitle: "Leadership source",
+      fields: company.leadership.map(({ name, role, source_url, grounded, linkedin_url }) => ({
+        value: role ? `${name} (${role})` : name, source: source_url, grounded,
+        profile: linkedin_url !== source_url ? linkedin_url : undefined,
+      })),
+    },
+    {
+      label: "Public contacts",
+      sourceTitle: "Contact source",
+      fields: company.contact_points.map(({ value, source_url, grounded }) => ({
+        value, source: source_url, grounded,
+      })),
+    },
+  ];
+  const populated = sections.map((section) => ({
+    ...section,
+    fields: section.fields.filter((field) => field.title || field.value || (showEvidence && isValidHttpUrl(field.source))),
+  })).filter((section) => section.fields.length > 0);
+  const crawledPages = Array.from(new Set(company.all_processed_urls.filter(isValidHttpUrl)));
 
-export function CompanyDetails({ company }: { company: CompanyIntelligence }) {
   return (
-    <div className="space-y-4 border-t border-slate-800 pt-4 text-sm text-slate-300">
-      {company.extraction_status !== "Complete" && (
-        <p className="text-xs text-slate-400">{company.extraction_status}</p>
+    <div>
+      {company.extraction_status.startsWith("Failed") && (
+        <p className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{company.extraction_status}</p>
       )}
-
-      {(company.company_overview || company.target_audience) && (
-        <div className="grid gap-4 md:grid-cols-2">
-          {company.company_overview && (
-            <section className="space-y-1">
-              <h3 className={sectionTitle}>Overview</h3>
-              <p>{company.company_overview}</p>
-              <EvidenceBadge sourceUrl={company.overview_source_url} />
-            </section>
-          )}
-          {company.target_audience && (
-            <section className="space-y-1">
-              <h3 className={sectionTitle}>Target audience</h3>
-              <p>{company.target_audience}</p>
-              <EvidenceBadge sourceUrl={company.target_audience_source_url} />
-            </section>
-          )}
-        </div>
+      {populated.length > 0 ? (
+        <dl className="divide-y divide-slate-200 border-y border-slate-200">
+          {populated.map(({ label, sourceTitle, fields }) => (
+            <div key={label} className="grid gap-2 py-3.5 sm:grid-cols-[minmax(0,24%)_minmax(0,1fr)] sm:gap-5 lg:py-4">
+              <dt className="text-base font-bold lg:text-lg">{label}</dt>
+              <dd className="min-w-0 space-y-3 text-sm text-slate-900 lg:text-base">
+                {fields.map((field, index) => (
+                  <div key={`${field.title ?? field.value ?? field.source}-${index}`} className="min-w-0 space-y-1">
+                    {field.title && <div className="break-words font-semibold">{field.title}</div>}
+                    {field.value && <div className="break-words">{field.value}</div>}
+                    {showEvidence && (
+                      <div className="flex flex-col items-start gap-1">
+                        <EvidenceBadge sourceUrl={field.source} grounded={field.grounded} title={sourceTitle} prefix />
+                        <EvidenceBadge sourceUrl={field.profile} label="LinkedIn profile" title="LinkedIn profile" />
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="text-sm text-slate-600">No profile fields were returned for this company.</p>
       )}
-
-      {company.products_services.length > 0 && (
-        <section className="space-y-2">
-          <h3 className={sectionTitle}>Products and services</h3>
-          <ul className="grid gap-2 md:grid-cols-2">
-            {company.products_services.map((item, index) => (
-              <li key={index} className={itemStyle}>
-                <h4 className={sectionTitle}>{item.name}</h4>
-                <p>{item.description}</p>
-                <EvidenceBadge sourceUrl={item.source_url} grounded={item.grounded} />
-              </li>
-            ))}
+      {showEvidence && crawledPages.length > 0 && (
+        <details className="mt-4 text-sm text-slate-700">
+          <summary className="cursor-pointer font-medium">Crawled pages ({crawledPages.length})</summary>
+          <ul className="mt-2 space-y-2">
+            {crawledPages.map((url) => <li key={url}><EvidenceBadge sourceUrl={url} title="Crawled page" /></li>)}
           </ul>
-        </section>
+        </details>
       )}
-
-      {(company.leadership.length > 0 || company.contact_points.length > 0) && (
-        <div className="grid gap-4 md:grid-cols-2">
-          {company.leadership.length > 0 && (
-            <section className="space-y-2">
-              <h3 className={sectionTitle}>Leadership</h3>
-              <ul className="space-y-2">
-                {company.leadership.map((leader, index) => (
-                  <li key={index} className={itemStyle}>
-                    <h4 className={sectionTitle}>{leader.name}</h4>
-                    {leader.role && <p>{leader.role}</p>}
-                    <div className="flex flex-wrap gap-x-3 gap-y-1">
-                      <EvidenceBadge
-                        sourceUrl={leader.source_url}
-                        grounded={leader.grounded}
-                        label={!leader.grounded && leader.source_url === leader.linkedin_url ? "LinkedIn search result" : undefined}
-                      />
-                      {leader.linkedin_url && leader.linkedin_url !== leader.source_url && isValidHttpUrl(leader.linkedin_url) && (
-                        <a href={leader.linkedin_url} target="_blank" rel="noopener noreferrer" className="text-xs text-sky-400 underline">
-                          LinkedIn profile
-                        </a>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {company.contact_points.length > 0 && (
-            <section className="space-y-2">
-              <h3 className={sectionTitle}>Public contacts</h3>
-              <ul className="space-y-2">
-                {company.contact_points.map((contact, index) => (
-                  <li key={index} className={itemStyle}>
-                    <p className="break-words">{contact.value}</p>
-                    <EvidenceBadge sourceUrl={contact.source_url} grounded={contact.grounded} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </div>
-      )}
-
-      {(company.all_processed_urls.length > 0 || company.total_tokens_used > 0) && (
-        <details className="border-t border-slate-800 pt-3">
-          <summary className="cursor-pointer text-xs text-slate-400">Pages and extraction details</summary>
-          <div className="space-y-2 pt-2 text-xs text-slate-400">
+      {!showEvidence && (
+        <details className="mt-4 text-sm text-slate-600">
+          <summary className="cursor-pointer font-medium">Extraction details</summary>
+          <div className="mt-2 space-y-1">
+            <p>{company.extraction_status}</p>
+            <p><ConfidenceIndicator score={company.confidence_score} /></p>
             <p>Website coverage {Math.round(company.heuristic_confidence_score * 100)}%</p>
             {company.total_tokens_used > 0 && (
               <>
@@ -102,7 +103,6 @@ export function CompanyDetails({ company }: { company: CompanyIntelligence }) {
               </>
             )}
             {company.confidence_rationale && <p>{company.confidence_rationale}</p>}
-            <ProcessedUrlsList urls={company.all_processed_urls} />
           </div>
         </details>
       )}
