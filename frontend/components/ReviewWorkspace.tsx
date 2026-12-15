@@ -92,10 +92,10 @@ export function ReviewWorkspace({ companies, items, status, onCancel, onNewBatch
 
   return (
     <section className="flex min-h-0 flex-1 flex-col" aria-labelledby="review-title">
-      <div className="relative flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-7 sm:py-5">
+      <div className="relative flex shrink-0 items-center justify-between gap-3 border-b border-blue-950 bg-[#102965] px-4 py-4 text-white sm:px-7 sm:py-5">
         <div className="min-w-0">
-          <h2 id="review-title" ref={headingRef} tabIndex={-1} className="text-2xl font-bold tracking-tight sm:text-[2rem] sm:leading-tight">Review batch</h2>
-          <p role="status" className="mt-1 flex items-center gap-1.5 text-sm text-slate-600 sm:text-base">
+          <h2 id="review-title" ref={headingRef} tabIndex={-1} className="focus-visible:outline-white text-2xl font-bold tracking-tight sm:text-[2rem] sm:leading-tight">Review batch</h2>
+          <p role="status" className="mt-1 flex items-center gap-1.5 text-sm text-blue-100 sm:text-base">
             {status === "running" && (
               <span aria-hidden data-running="true" className="batch-radar relative h-5 w-5 shrink-0 overflow-hidden rounded-full border border-blue-200">
                 <span className="radar-sweep absolute inset-0" />
@@ -110,9 +110,9 @@ export function ReviewWorkspace({ companies, items, status, onCancel, onNewBatch
           </p>
         </div>
         {status === "running" ? (
-          <button type="button" onClick={onCancel} className="secondary-button h-10 min-w-24">Cancel</button>
+          <button type="button" onClick={onCancel} className="secondary-button h-11 min-w-24 text-rose-800 focus-visible:outline-white">Cancel</button>
         ) : onNewBatch && (
-          <button type="button" onClick={onNewBatch} className="run-button h-10 shrink-0 rounded-md px-4 text-sm font-semibold text-white">
+          <button key="new" type="button" onClick={onNewBatch} className="run-button h-11 shrink-0 rounded-lg border border-blue-400 px-5 text-sm font-bold text-white focus-visible:outline-white">
             New batch
           </button>
         )}
@@ -122,15 +122,15 @@ export function ReviewWorkspace({ companies, items, status, onCancel, onNewBatch
             aria-label="Batch progress"
             aria-valuenow={Math.round(progress * 100)}
             aria-valuetext={`${processed} of ${items.length} domains processed`}
-            className={`batch-progress absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-blue-100 ${status === "running" ? "" : "batch-progress-finished"}`}
+            className={`batch-progress absolute inset-x-0 bottom-0 h-1 overflow-hidden bg-blue-900 ${status === "running" ? "" : "batch-progress-finished"}`}
           >
-            <div className="batch-progress-fill h-full bg-[var(--accent)]" style={{ transform: `scaleX(${progress})` }} />
+            <div className="batch-progress-fill h-full bg-emerald-300" style={{ transform: `scaleX(${progress})` }} />
           </div>
         )}
       </div>
 
-      <div className="grid min-h-0 flex-1 lg:grid-cols-[28%_minmax(0,1fr)]">
-        <div className={`min-h-0 flex-col lg:border-r lg:border-slate-200 ${mobileRecordOpen ? "hidden lg:flex" : "flex"}`}>
+      <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(320px,28%)_minmax(0,1fr)]">
+        <div className={`min-h-0 flex-col bg-slate-50 lg:border-r lg:border-slate-300 ${mobileRecordOpen ? "hidden lg:flex" : "flex"}`}>
           <h3 className="shrink-0 border-b border-slate-200 px-4 py-4 text-xl font-bold tracking-tight sm:px-5 lg:py-5 lg:text-2xl">Companies</h3>
           <ProcessingStatus
             companies={companies}
@@ -157,7 +157,7 @@ export function ReviewWorkspace({ companies, items, status, onCancel, onNewBatch
               <h3 className="text-xl font-bold tracking-tight lg:text-2xl">Company record</h3>
               {selected && (
                 <div className="mt-4 flex items-center gap-3 lg:mt-6 lg:gap-5">
-                  <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-slate-900 text-blue-200 lg:h-16 lg:w-16">
+                  <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-blue-700 text-white shadow-md shadow-blue-100 lg:h-16 lg:w-16">
                     <Building2 className="h-6 w-6 lg:h-8 lg:w-8" aria-hidden />
                   </span>
                   <div className="min-w-0 flex-1">
@@ -177,7 +177,7 @@ export function ReviewWorkspace({ companies, items, status, onCancel, onNewBatch
             </div>
             {selected && (
               <div className="mt-3 border-b border-slate-200 lg:mt-4">
-              <div role="tablist" aria-label="Company record" className="review-tabs relative grid w-48 grid-cols-2" data-tab={tab}>
+              <div role="tablist" aria-label="Company record" className="review-tabs relative grid w-56 grid-cols-2" data-tab={tab}>
                 {tabs.map((name) => (
                   <button
                     key={name}
@@ -189,7 +189,7 @@ export function ReviewWorkspace({ companies, items, status, onCancel, onNewBatch
                     tabIndex={tab === name ? 0 : -1}
                     onClick={() => changeTab(name)}
                     onKeyDown={handleTabKey}
-                    className="min-h-11 rounded-t-md text-sm font-semibold text-slate-600 hover:bg-slate-100 aria-selected:text-[var(--accent)]"
+                    className="min-h-11 rounded-t-md text-base font-semibold text-slate-700 hover:bg-blue-50 aria-selected:text-[var(--accent)]"
                   >
                     {name}
                   </button>
@@ -209,7 +209,11 @@ export function ReviewWorkspace({ companies, items, status, onCancel, onNewBatch
             ) : (
               <div className="flex min-h-40 flex-col items-center justify-center gap-2 text-sm text-slate-600">
                 <FileSearch className="h-6 w-6 text-slate-500" aria-hidden />
-                Company records will appear as domains finish.
+                <p className="text-base font-semibold text-slate-900">
+                  {status === "running" ? "Finding people and company information…" :
+                    status === "cancelled" ? "Enrichment cancelled" : "No records available"}
+                </p>
+                {status === "running" ? "Results appear here as each website finishes." : "Start a new batch to try again."}
               </div>
             )}
           </div>

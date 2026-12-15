@@ -6,7 +6,8 @@ import { CompanyIntelligence } from "./types";
  */
 function escapeCsvValue(val: unknown): string {
   if (val === null || val === undefined) return '""';
-  const str = String(val);
+  const raw = String(val);
+  const str = /^[\s\uFEFF]*[=+@-]/.test(raw) ? "'" + raw : raw;
   return `"${str.replace(/"/g, '""')}"`;
 }
 
@@ -24,10 +25,6 @@ export function generateCompanyCsv(companies: CompanyIntelligence[]): string {
     "Products & Services",
     "Leadership",
     "Contact Points",
-    "Overall Confidence Score",
-    "LLM Confidence Score",
-    "Heuristic Confidence Score",
-    "Confidence Rationale",
     "Extraction Status",
     "Total Tokens Used",
     "Estimated Cost (USD)",
@@ -38,18 +35,18 @@ export function generateCompanyCsv(companies: CompanyIntelligence[]): string {
 
   for (const c of companies) {
     const productsStr = (c.products_services || [])
-      .map((p) => `${p.name}: ${p.description}`)
+      .map((p) => `${p.name}: ${p.description} (${p.source_url})`)
       .join(" | ");
 
     const leadershipStr = (c.leadership || [])
       .map((l) => {
         const li = l.linkedin_url ? ` [LinkedIn: ${l.linkedin_url}]` : "";
-        return `${l.name} (${l.role || "Team"})${li}`;
+        return [l.name, l.role && `(${l.role})`, li.trim(), l.grounded === false && "[Unconfirmed]", l.source_url].filter(Boolean).join(" ");
       })
       .join(" | ");
 
     const contactsStr = (c.contact_points || [])
-      .map((cp) => `${cp.type}: ${cp.value}`)
+      .map((cp) => `${cp.type}: ${cp.value} (${cp.source_url})`)
       .join(" | ");
 
     const processedUrlsStr = (c.all_processed_urls || []).join(", ");
@@ -64,10 +61,6 @@ export function generateCompanyCsv(companies: CompanyIntelligence[]): string {
       productsStr,
       leadershipStr,
       contactsStr,
-      c.confidence_score,
-      c.llm_confidence_score,
-      c.heuristic_confidence_score,
-      c.confidence_rationale,
       c.extraction_status,
       c.total_tokens_used,
       c.estimated_cost_usd,

@@ -1,105 +1,83 @@
 import asyncio
-from typing import Dict, List, Set
-from collections import deque
-from .browser import BrowserManager, PageResult
-from .discovery import discover_links
+
+from .browser import BrowserManager
+from .config import MAX_PAGES_PER_DOMAIN, ENABLE_SERPAPI
+from .discovery import discover_links, link_priority, same_site
 from .extraction import clean_html
 from .llm import extract_structured_data, set_extraction_status
-from .search import search_leadership, search_person_linkedin
-from .schemas import CompanyIntelligence, Leader
 from .logger import get_logger
-from .config import MAX_PAGES_PER_DOMAIN, ENABLE_SERPAPI
+from .network import domain_name
+from .schemas import CompanyIntelligence, Leader
+from .search import search_leadership
+from .website import person_key, site_facts
 
 logger = get_logger(__name__)
 
-async def process_domain(domain: str, browser_manager: BrowserManager) -> CompanyIntelligence:
-    """
-    Orchestrates automated link discovery, layered subpage crawling, content cleaning,
-    LLM structured extraction, and conditional SerpAPI search for a single domain.
-    """
-    logger.info(f"Starting processing for {domain}")
-    
-    # Normalize domain
-    if not domain.startswith("http"):
-        base_url = f"https://{domain}"
-    else:
-        base_url = domain
-        domain = domain.replace("https://", "").replace("http://", "")
 
-    collected_text: Dict[str, str] = {}
-    mailto_by_page: Dict[str, List[str]] = {}
-    visited_urls: Set[str] = set()
-    
-    # 1. Visit homepage
-    home_res: PageResult = await browser_manager.get_page_content(base_url)
-    visited_urls.add(base_url)
+async def process_domain(domain: str, browser_manager: BrowserManager, *, website_only: bool = False) -> CompanyIntelligence:
+    domain = domain_name(domain)
+    home = await browser_manager.get_page_content(f"https://{domain}")
+    if not home.html or home.blocked:
+        reason = "Homepage blocked the request" if home.blocked else "Homepage unreachable"
+        return CompanyIntelligence(domain=domain, company_name=domain, extraction_status=f"Failed - {reason}")
 
-    if not home_res.html:
-        logger.error(f"Could not load homepage for {domain} (Status: {home_res.status})")
-        return CompanyIntelligence(
-            domain=domain,
-            company_name=domain,
-            extraction_status="Failed - Homepage unreachable",
-        )
-
-    if home_res.blocked:
-        return CompanyIntelligence(
-            domain=domain,
-            company_name=domain,
-            extraction_status="Failed - Homepage blocked the request",
-        )
-
-    home_text = clean_html(home_res.html)
-    collected_text[home_res.final_url] = home_text
-    visited_urls.add(home_res.final_url)
-    
-    # Extract links & mailto emails from homepage
-    page_links, mailtos = discover_links(home_res.final_url, home_res.html)
-    mailto_by_page[home_res.final_url] = mailtos
-
-    # Queue for visiting subpages (including bounded second-hop discovery)
-    link_queue: deque[str] = deque(page_links)
-    visited_count = 1
-
-    while link_queue and visited_count < MAX_PAGES_PER_DOMAIN:
-        link = link_queue.popleft()
-        if link in visited_urls:
+    pages, emails, facts = {}, {}, {}
+    pending, visited = set(), set()
+    page = home
+    deadline = asyncio.get_running_loop().time() + 12
+    for attempt in range(MAX_PAGES_PER_DOMAIN):
+        if attempt:
+            if not pending or asyncio.get_running_loop().time() >= deadline:
+                break
+            link = min(pending, key=link_priority)
+            pending.remove(link)
+            visited.add(link.rstrip("/"))
+            try:
+                page = await asyncio.wait_for(
+                    browser_manager.get_page_content(link), min(6, deadline - asyncio.get_running_loop().time())
+                )
+            except asyncio.TimeoutError:
+                continue
+        url = page.final_url
+        if not page.html or page.blocked or url in pages or not same_site(home.final_url, url):
             continue
+        visited.add(url.rstrip("/"))
+        pages[url] = clean_html(page.html)
+        facts[url] = site_facts(page.html, url)
+        links, emails[url] = discover_links(url, page.html)
+        pending.update(link for link in links if link.rstrip("/") not in visited
+                       and same_site(home.final_url, link) and link_priority(link)[0] < 4)
 
-        visited_urls.add(link)
-        sub_res: PageResult = await browser_manager.get_page_content(link)
-        visited_count += 1
-        if not sub_res.html or sub_res.blocked or sub_res.final_url in collected_text:
-            continue
+    logger.info("Collected %s pages for %s", len(pages), domain)
+    intel = await extract_structured_data(domain, pages, emails, website_only=website_only)
+    people = {}
+    for url, (name, summary, members) in facts.items():
+        if intel.company_name == domain and name:
+            intel.company_name = name
+        if not intel.company_overview and summary and (url == home.final_url or link_priority(url)[0] == 1):
+            intel.company_overview, intel.overview_source_url = summary, url
+        for member in members:
+            previous = people.setdefault(person_key(member.name), member)
+            if not previous.linkedin_url and member.linkedin_url:
+                people[person_key(member.name)] = member
 
-        visited_urls.add(sub_res.final_url)
-        collected_text[sub_res.final_url] = clean_html(sub_res.html)
-        sub_links, mailto_by_page[sub_res.final_url] = discover_links(sub_res.final_url, sub_res.html)
-        for sub_link in sub_links:
-            if sub_link not in visited_urls and sub_link not in link_queue:
-                link_queue.append(sub_link)
+    for leader in intel.leadership:
+        people.setdefault(person_key(leader.name), leader)
+    intel.leadership = list(people.values())
 
-    logger.info("Collected %s pages for %s", len(collected_text), domain)
-    intel = await extract_structured_data(domain, collected_text, mailto_by_page)
+    # Only send the company name to optional search, never a list of people.
+    if not website_only and ENABLE_SERPAPI and not intel.leadership and intel.company_name != domain:
+        try:
+            results = await asyncio.wait_for(search_leadership(intel.company_name), timeout=5)
+        except asyncio.TimeoutError:
+            results = []
+        for result in results:
+            if result.linkedin_url:
+                intel.leadership.append(Leader(
+                    name=result.name, role=result.role, linkedin_url=result.linkedin_url,
+                    source_url=result.linkedin_url, grounded=False,
+                ))
 
-    if ENABLE_SERPAPI and intel.company_name != domain:
-        if not intel.leadership:
-            for result in await search_leadership(intel.company_name):
-                if result.linkedin_url:
-                    intel.leadership.append(Leader(
-                        name=result.name,
-                        role=result.role,
-                        linkedin_url=result.linkedin_url,
-                        source_url=result.linkedin_url,
-                        grounded=False,
-                    ))
-            if intel.leadership:
-                set_extraction_status(intel)
-        else:
-            missing_profiles = [leader for leader in intel.leadership if not leader.linkedin_url]
-            for leader in missing_profiles[:3]:
-                leader.linkedin_url = await search_person_linkedin(leader.name, intel.company_name)
-
-    logger.info(f"Finished processing {domain}. Status: {intel.extraction_status}")
+    if intel.company_overview or intel.leadership:
+        set_extraction_status(intel)
     return intel
-

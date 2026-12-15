@@ -27,7 +27,9 @@ export function isValidHttpUrl(stringToTest?: string | null): boolean {
   if (!stringToTest) return false;
   try {
     const url = new URL(stringToTest);
-    return url.protocol === "http:" || url.protocol === "https:";
+    return !url.username && !url.password && !url.port &&
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      /\.[a-z]{2,63}$/i.test(url.hostname) && !/\.(internal|local|localhost)$/i.test(url.hostname);
   } catch {
     return false;
   }

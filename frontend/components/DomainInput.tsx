@@ -1,160 +1,147 @@
 "use client";
 
-import React, { useState } from "react";
-import { Trash2, AlertCircle, LoaderCircle, Play } from "lucide-react";
+import { useRef, useState, type FormEvent } from "react";
+import { ArrowLeft, ArrowRight, Building2, CheckCircle2, Globe2, LoaderCircle, Mail, Plus, UserRound, X } from "lucide-react";
 
 interface DomainInputProps {
   onEnrich: (domains: string[]) => void;
   isLoading: boolean;
-  maxDomains?: number;
+  maxDomains: number;
+  websiteOnly: boolean;
+  onWebsiteOnlyChange: (enabled: boolean) => void;
+  onCancel: () => void;
+  onBack?: () => void;
 }
 
-const SAMPLE_DOMAINS = ["stripe.com", "supabase.com", "postman.com"];
-const DOMAIN_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
+const DOMAIN_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
-export function DomainInput({ onEnrich, isLoading, maxDomains = 3 }: DomainInputProps) {
-  const [text, setText] = useState<string>("");
-  const [validationError, setValidationError] = useState<string | null>(null);
+function website(value: string) {
+  const raw = value.trim();
+  if (!raw || /[\\\s]/.test(raw)) return "";
+  try {
+    const url = new URL(raw.includes("://") ? raw : "https://" + raw);
+    const host = url.hostname;
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.port ||
+        host.length > 253 || !DOMAIN_PATTERN.test(host) || /\.(local|localhost|internal)$/.test(host)) return "";
+    return host;
+  } catch {
+    return "";
+  }
+}
 
-  const entries = text.split(/[\n,]+/).map((entry) => entry.trim()).filter(Boolean);
-  const normalized = entries.map((entry) => entry.toLowerCase().replace(/^https?:\/\//, "").split(/[/?#:]/, 1)[0]);
-  const domains = Array.from(new Set(normalized));
+export function DomainInput({ onEnrich, isLoading, maxDomains, onCancel, onBack, websiteOnly, onWebsiteOnlyChange }: DomainInputProps) {
+  const [rows, setRows] = useState([""]);
+  const [error, setError] = useState<{ index: number; message: string }>();
+  const inputs = useRef<(HTMLInputElement | null)[]>([]);
+  const hosts = rows.map(website);
+  const ready = new Set(hosts.filter(Boolean)).size;
 
-  const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setText(e.target.value);
-    setValidationError(null);
-  };
+  function update(next: string[], focus?: number) {
+    setRows(next);
+    setError(undefined);
+    if (focus !== undefined) requestAnimationFrame(() => inputs.current[focus]?.focus());
+  }
 
-  const handleLoadSamples = () => {
-    setText(SAMPLE_DOMAINS.slice(0, maxDomains).join("\n"));
-    setValidationError(null);
-  };
-
-  const handleClear = () => {
-    setText("");
-    setValidationError(null);
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  function submit(event: FormEvent) {
+    event.preventDefault();
     if (isLoading) return;
-    setValidationError(null);
-
-    if (domains.length === 0) {
-      setValidationError("Please enter at least one valid domain (e.g. stripe.com).");
+    const invalid = rows.findIndex((row, i) => row.trim() && !hosts[i]);
+    if (invalid >= 0 || !ready || ready > maxDomains) {
+      const index = Math.max(invalid, 0);
+      setError({ index, message: ready > maxDomains ? "Remove extra websites to fit the batch limit." :
+        "Enter a public company website like vizuara.com, without a username or password." });
+      inputs.current[index]?.focus();
       return;
     }
-
-    // SSRF / Localhost check
-    const invalid = domains.find(
-      (d) =>
-        d === "localhost" ||
-        d.startsWith("127.") ||
-        d.startsWith("192.168.") ||
-        d.startsWith("10.") ||
-        d === "metadata.google.internal"
-    );
-    if (invalid) {
-      setValidationError(`Domain '${invalid}' is a private or restricted destination.`);
-      return;
-    }
-
-    const invalidIndex = normalized.findIndex((domain) => !DOMAIN_PATTERN.test(domain));
-    if (invalidIndex !== -1) {
-      setValidationError(`Enter a valid domain for “${entries[invalidIndex]}”.`);
-      return;
-    }
-    if (domains.length > maxDomains) {
-      setValidationError(`Enter up to ${maxDomains} domains. You entered ${domains.length}.`);
-      return;
-    }
-    onEnrich(domains);
-  };
-
-  const domainCount = domains.filter((domain) => DOMAIN_PATTERN.test(domain)).length;
+    onEnrich(Array.from(new Set(hosts.filter(Boolean))));
+  }
 
   return (
-    <form onSubmit={handleSubmit} className="dashboard-panel page-enter mx-auto max-w-3xl p-4 sm:p-5">
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <label htmlFor="domains-textarea" className="text-sm font-semibold">
-            Company domains
-          </label>
-          <p id="domains-hint" className="mt-0.5 text-xs text-slate-600">
-            Enter up to {maxDomains} domains, one per line or separated by commas.
+    <div className="min-h-[calc(100dvh-3.5rem)] bg-[#eff4fc] pb-12">
+      <div className="entry-hero">
+        <div className="relative mx-auto max-w-4xl px-5 pb-28 pt-12 sm:px-8 sm:pb-32 sm:pt-20">
+          <div className="page-enter relative z-10 max-w-xl">
+            {onBack && <button type="button" onClick={onBack} className="mb-5 flex items-center gap-2 font-semibold text-blue-100 hover:text-white focus-visible:outline-white">
+              <ArrowLeft size={18} aria-hidden /> Back to results
+            </button>}
+            <h2 className="text-[clamp(1.5rem,8vw,2.5rem)] font-bold leading-tight tracking-tight text-white sm:text-5xl">Find the right people<span className="block text-[#64eac8]">for your outreach.</span></h2>
+            <p className="mt-4 max-w-md text-base leading-relaxed text-blue-50 sm:text-lg">
+              Enter a company website to find team members, public contacts and a summary with sources.
+            </p>
+          </div>
+          <div aria-hidden className="entry-orbit hidden min-[850px]:grid" data-ready={ready > 0}>
+            <Building2 size={44} />
+            <span><UserRound /></span><span><Mail /></span><span><UserRound /></span>
+          </div>
+        </div>
+      </div>
+      <div className="relative mx-auto -mt-16 max-w-4xl px-4 sm:-mt-20 sm:px-8">
+        <form onSubmit={submit} className="page-enter rounded-2xl border border-blue-100 bg-white p-5 shadow-[0_12px_42px_-14px_#102d6744] sm:p-8">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="website-0" className="text-lg font-bold sm:text-xl">Company website</label>
+            <span className="text-sm font-medium tabular-nums text-slate-600" aria-live="polite">{ready} of {maxDomains} ready</span>
+          </div>
+          <div className="space-y-3">
+            {rows.map((row, index) => (
+              <div key={index} className="record-body">
+                <div className="flex min-h-14 items-center gap-3 rounded-xl border-2 border-slate-300 px-3 transition-colors focus-within:border-blue-600 focus-within:ring-4 focus-within:ring-blue-100 has-[[aria-invalid=true]]:border-rose-600 sm:px-4">
+                  <Globe2 aria-hidden className="shrink-0 text-blue-700" size={21} />
+                  <input
+                    id={"website-" + index}
+                    aria-label={index ? "Company website " + (index + 1) : undefined}
+                    ref={(node) => { inputs.current[index] = node; }}
+                    autoCapitalize="none" autoComplete="off" spellCheck={false} inputMode="url"
+                    className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-slate-500 sm:text-lg"
+                    placeholder="e.g. vizuara.com"
+                    value={row}
+                    disabled={isLoading}
+                    aria-invalid={error?.index === index}
+                    aria-describedby={error?.index === index ? "website-error" : "website-help"}
+                    onChange={(event) => update(rows.map((r, i) => i === index ? event.target.value : r))}
+                    onPaste={(event) => {
+                      const pasted = event.clipboardData.getData("text").trim();
+                      if (!pasted.includes("\n") && website(pasted)) return;
+                      const values = pasted.split(/[\n,]+/).map(v => v.trim()).filter(Boolean);
+                      if (values.length < 2) return;
+                      event.preventDefault();
+                      const next = [...rows.slice(0, index), ...values, ...rows.slice(index + 1)].filter(v => v.trim());
+                      if (next.length > maxDomains) {
+                        setError({ index, message: "Paste up to " + maxDomains + " websites per batch." });
+                      } else update(next, next.length - 1);
+                    }}
+                  />
+                  {hosts[index] && <CheckCircle2 aria-label="Valid website" className="shrink-0 text-emerald-700" size={20} />}
+                  {(rows.length > 1 || row) && <button type="button" disabled={isLoading} aria-label={rows.length > 1 ? "Remove website " + (index + 1) : "Clear website"}
+                    className="grid h-10 w-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-rose-700"
+                    onClick={() => update(rows.length === 1 ? [""] : rows.filter((_, i) => i !== index), Math.max(index - 1, 0))}>
+                    <X size={18} aria-hidden />
+                  </button>}
+                </div>
+                {error?.index === index ? <p role="alert" id="website-error" className="mt-2 text-sm font-medium text-rose-800">{error.message}</p> :
+                  hosts[index] && <p className="mt-2 break-all text-sm font-medium text-emerald-800">{hosts.indexOf(hosts[index]) < index ? "Already added" : "Ready to search"} · {hosts[index]}</p>}
+              </div>
+            ))}
+          </div>
+          <p id="website-help" className="mt-3 text-sm leading-6 text-slate-600">
+            Paste a website or a list, one per line. Only domains are submitted.{" "}
+            {!rows.some(r => r.trim()) && <button type="button" className="font-semibold text-blue-700 hover:underline" onClick={() => update(["vizuara.com"], 0)}>Try vizuara.com</button>}
           </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleLoadSamples}
-            disabled={isLoading}
-            className="secondary-button"
-          >
-            Try examples
-          </button>
-
-          {text && (
-            <button
-              type="button"
-              onClick={handleClear}
-              disabled={isLoading}
-              className="secondary-button"
-            >
-              <Trash2 className="w-3 h-3" aria-hidden />
-              Clear
+          <label className="mt-4 flex w-fit cursor-pointer items-start gap-2 text-sm text-slate-700">
+            <input type="checkbox" disabled={isLoading} checked={websiteOnly} onChange={(event) => onWebsiteOnlyChange(event.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-blue-700 focus-visible:outline-blue-700" />
+            <span><strong>Website only</strong> · Skip Groq and external search when finding leads.</span>
+          </label>
+          <div className="mt-6 flex flex-col gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between">
+            {isLoading ? <button type="button" className="secondary-button min-h-12 text-rose-800" onClick={onCancel}>Cancel</button> : rows.length < maxDomains && <button type="button" className="secondary-button min-h-12 text-blue-700" onClick={() => update([...rows, ""], rows.length)}>
+              <Plus size={18} aria-hidden /> Add website
+            </button>}
+            <button type="submit" disabled={isLoading} aria-busy={isLoading} className="run-button inline-flex h-12 w-full items-center justify-center gap-3 rounded-lg text-base font-semibold text-white sm:ml-auto sm:w-56">
+              {isLoading ? <>Starting… <LoaderCircle size={18} aria-hidden className="motion-safe:animate-spin" /></> :
+                <>Run enrichment <ArrowRight size={18} aria-hidden /></>}
             </button>
-          )}
-        </div>
+          </div>
+        </form>
       </div>
-
-      <div className="relative">
-        <textarea
-          id="domains-textarea"
-          value={text}
-          onChange={handleTextChange}
-          placeholder="e.g.&#10;stripe.com&#10;notion.so&#10;linear.app"
-          rows={4}
-          disabled={isLoading}
-          aria-invalid={Boolean(validationError)}
-          aria-describedby={validationError ? "domains-hint domains-error" : "domains-hint"}
-          className="block w-full resize-y rounded-lg border border-slate-300 bg-white p-3.5 pb-8 font-mono text-sm placeholder:text-slate-500 disabled:bg-slate-50"
-        />
-
-        <div className="absolute bottom-3 right-4 pointer-events-none text-xs tabular-nums text-slate-600">
-          {domainCount} / {maxDomains} domains
-        </div>
-      </div>
-
-      {validationError && (
-        <div id="domains-error" role="alert" className="mt-2.5 p-2.5 rounded-md bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 flex-shrink-0" aria-hidden />
-          <span>{validationError}</span>
-        </div>
-      )}
-
-      <div className="mt-4 flex justify-end">
-        <button
-          type="submit"
-          disabled={isLoading || entries.length === 0}
-          aria-busy={isLoading}
-          className="run-button flex h-10 w-full items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:aria-[busy=false]:opacity-60 sm:w-44"
-        >
-          {isLoading ? (
-            <>
-              <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" aria-hidden />
-              Enriching…
-            </>
-          ) : (
-            <>
-              <Play className="h-4 w-4" aria-hidden />
-              Run enrichment
-            </>
-          )}
-        </button>
-      </div>
-    </form>
+    </div>
   );
 }
-

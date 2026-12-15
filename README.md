@@ -2,7 +2,7 @@
 
 # Autonomous Lead Enrichment Agent
 
-**An enterprise-grade, asynchronous corporate intelligence platform powered by Next.js 14, FastAPI, Playwright web automation, BeautifulSoup DOM cleaning, Groq AI extraction, and SerpAPI enrichment.**
+**Find people, public contacts and company descriptions with links to their sources.**
 
 [![Next.js 14](https://img.shields.io/badge/Next.js-14.2-black.svg)](https://nextjs.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-v0.110-009688.svg)](https://fastapi.tiangolo.com/)
@@ -18,12 +18,14 @@
 
 ## 📌 Overview
 
-The **Autonomous Lead Enrichment Agent** accepts target company domains, autonomously crawls and navigates websites (via headless Chromium or high-speed HTTP fallback), discovers key subpages (`/about`, `/team`, `/pricing`, `/careers`, `/contact`), extracts cleaned content payloads, and leverages Groq LLMs to produce structured, evidence-grounded corporate intelligence.
+Enter a website or paste several websites, one per line. The app submits only the domain names. It checks team, leadership, about and contact pages first. It reads team cards, organization metadata and public email links before limiting the text passed to a model.
 
-If key information (such as executive leadership) is missing from the website, the agent conditionally triggers external Google/LinkedIn search enrichment via **SerpAPI**, validating search results before merging.
+By default, configured Groq extraction receives website excerpts. If no people are found and SerpAPI is enabled, the app can search by company name. Search-only matches are marked unconfirmed. Select **Website only** to skip both providers, or send `"website_only": true` to the streaming endpoint. This choice persists in the current page until changed or reloaded.
+
+**Complete** means the run found at least one supported detail. It does not guarantee every field was found. Use **Evidence** to check sources before contacting people.
 
 ### Interfaces
-- **🖥️ Next.js Web Dashboard (`frontend/`):** Modern SaaS application featuring real-time Server-Sent Events (SSE) streaming, interactive evidence inspection, dual confidence scores, and instant JSON/CSV exports.
+- **🖥️ Next.js Web Dashboard (`frontend/`):** Review streaming results, inspect sources and download JSON or CSV.
 - **⚡ FastAPI Backend (`backend/`):** High-performance ASGI microservice serving health checks, interactive Swagger documentation (`/api/docs`), and the SSE streaming enrichment engine (`/api/enrich/stream`).
 - **💻 Command-Line Interface (`main.py`):** Batch CLI processing with tabular CSV and structured JSON output.
 
@@ -44,9 +46,8 @@ Lead_Enrichment_Agent/
 │   ├── components/
 │   │   ├── DomainInput.tsx       # Multi-domain input with client validation
 │   │   ├── ProcessingStatus.tsx  # Live progress tracking with Cancel (AbortController)
-│   │   ├── CompanyCard.tsx       # Collapsible company intelligence cards
+│   │   ├── ReviewWorkspace.tsx   # Company list, profile and evidence tabs
 │   │   ├── CompanyDetails.tsx    # Comprehensive breakdown of all extracted entities
-│   │   ├── ConfidenceIndicator.tsx# Visual dual-engine confidence badge (LLM vs Heuristic)
 │   │   ├── EvidenceLinks.tsx     # Verified source URLs & grounding indicators
 │   │   └── ExportResults.tsx     # Client-side JSON & RFC 4180 CSV downloads
 │   ├── lib/
@@ -65,7 +66,9 @@ Lead_Enrichment_Agent/
 │   └── src/                      # Core agent implementation modules
 │       ├── __init__.py
 │       ├── agent.py              # Orchestration workflow
-│       ├── browser.py            # Playwright browser manager & aiohttp HTTP fallback
+│       ├── browser.py            # Bounded HTTP requests and optional browser rendering
+│       ├── network.py            # Website URL validation and DNS filtering
+│       ├── website.py            # Team cards and organization metadata
 │       ├── config.py             # Environment configuration & runtime thresholds
 │       ├── discovery.py          # Heuristic link scoring & subpage discovery
 │       ├── extraction.py         # BeautifulSoup HTML cleaning & DOM stripping
@@ -74,12 +77,12 @@ Lead_Enrichment_Agent/
 │       ├── schemas.py            # Pydantic models (CompanyIntelligence)
 │       └── search.py             # SerpAPI leadership fallback search
 │
-├── tests/                        # Comprehensive Pytest test suite (26 passing tests)
+├── tests/                        # Comprehensive Pytest test suite
 │   ├── conftest.py               # Shared test fixtures & sys.path configuration
 │   ├── test_api.py               # Backend endpoint, validation, SSRF, & SSE tests
 │   ├── test_discovery.py         # URL discovery heuristics tests
 │   ├── test_extraction.py        # HTML boilerplate cleaning tests
-│   └── test_llm.py               # LLM schema & confidence score tests
+│   └── test_llm.py               # LLM schema and source verification tests
 │
 ├── docs/                         # Detailed architecture and tuning guides
 ├── main.py                       # Root CLI backward-compatibility entry point
@@ -178,7 +181,7 @@ Visit `http://localhost:3000` in your browser. (The Next.js dev server automatic
 ```bash
 python main.py domains.txt
 ```
-Generates `output.json` and `output.csv`.
+Generates `output.json` and `output.csv` in the working directory. These can contain contact data. Keep exports private and delete local copies when no longer needed.
 
 ---
 
@@ -235,9 +238,7 @@ The root `vercel.json` is configured using the official Vercel Services syntax:
 
 ## 🛡️ Playwright vs. HTTP Scraper Fallback
 
-- **Local Development:** When Playwright Chromium binaries are installed (`playwright install chromium`), `BrowserManager` launches headless Chromium, enabling full client-side JavaScript execution, dynamic hydration waiting, and simulated user scrolling.
-- **Vercel Serverless Environment:** Serverless environments cannot package large 300MB+ Chromium binaries or Linux C libraries (`libnss3`, `libasound2`). `BrowserManager` automatically detects the serverless context and gracefully falls back to `aiohttp` HTTP scraping with custom browser user-agents, redirect following, and connection pooling.
-- **Transparency on Limitations:** Heavily obfuscated Single Page Applications (SPAs) that require client-side JavaScript execution to render basic text will yield less content under the HTTP fallback scraper. For 100% JavaScript-rendered web applications, deploy with full Playwright on a Docker/VPS server or utilize a headless browser service.
+The crawler fetches public pages over HTTP with certificate verification and limits on redirects, response sizes and time. When Chromium is installed, pages with little readable text can also be rendered in an isolated context with restricted same-origin requests. Sites that depend on third-party scripts, authentication, or bot challenges may return fewer details.
 
 ---
 
@@ -254,7 +255,7 @@ The root `vercel.json` is configured using the official Vercel Services syntax:
 ## 🧪 Running Automated Tests
 
 ```bash
-# Run backend test suite (26 unit & integration tests)
+# Run backend test suite
 pytest tests/
 
 # Run frontend production build & TypeScript validation

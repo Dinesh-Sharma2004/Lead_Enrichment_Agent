@@ -41,6 +41,25 @@ def test_validation_invalid_domain():
     assert "Invalid domain format" in response.json()["detail"]
 
 
+def test_credentials_are_not_reflected_in_validation_errors():
+    response = client.post("/api/enrich/stream", json={"domains": ["https://me:private@example.com"]})
+    assert response.status_code == 400
+    assert "private" not in response.text
+
+
+def test_stream_honors_website_only_and_redacts_internal_errors():
+    with (
+        patch("backend.main.process_domain", new=AsyncMock(side_effect=RuntimeError("private token"))) as process,
+        patch("src.browser.BrowserManager.start", new=AsyncMock()),
+        patch("src.browser.BrowserManager.stop", new=AsyncMock()),
+    ):
+        response = client.post("/api/enrich/stream", json={"domains": ["example.com"], "website_only": True})
+    assert process.await_args.kwargs["website_only"] is True
+    assert "event: domain_failed" in response.text
+    assert "private token" not in response.text
+    assert "no-store" in response.headers["cache-control"]
+
+
 def test_validation_ssrf_and_private_ip():
     """Verify rejection of localhost and private IP addresses."""
     # Localhost
@@ -60,9 +79,6 @@ def test_validation_duplicate_domains_deduplication():
         domain="stripe.com",
         company_name="Stripe",
         company_overview="Financial infrastructure",
-        confidence_score=0.9,
-        llm_confidence_score=0.9,
-        heuristic_confidence_score=0.9,
         extraction_status="Complete"
     )
 
@@ -93,16 +109,13 @@ def test_validation_exceeding_domain_count():
 
 def test_streaming_success_and_failure_isolation():
     """Verify SSE streaming with one successful domain and one failed domain."""
-    def fake_process(domain, bm):
+    def fake_process(domain, bm, *, website_only):
         if domain == "error.com":
             raise RuntimeError("Scraper network timeout")
         return CompanyIntelligence(
             domain=domain,
             company_name="SuccessCorp",
             company_overview="Cloud analytics",
-            confidence_score=0.88,
-            llm_confidence_score=0.9,
-            heuristic_confidence_score=0.86,
             extraction_status="Complete"
         )
 
@@ -141,10 +154,10 @@ def test_streaming_success_and_failure_isolation():
                 assert completed_event["total"] == 2
 
 
-def test_partial_contacts_stream_even_without_model_confidence():
+def test_contacts_stream_without_scores():
     result = CompanyIntelligence(
         domain="valid.com",
-        extraction_status="Partial - Model unavailable",
+        extraction_status="Complete",
         contact_points=[{"value": "info@valid.com", "source_url": "https://valid.com/contact"}],
     )
     with (
@@ -156,6 +169,7 @@ def test_partial_contacts_stream_even_without_model_confidence():
     assert response.status_code == 200
     assert "event: domain_completed" in response.text
     assert "info@valid.com" in response.text
+    assert "confidence" not in response.text and "Partial" not in response.text
 
 
 def test_missing_api_credentials_in_health(monkeypatch):
@@ -190,7 +204,7 @@ def test_batch_timeout_budget_handling(monkeypatch):
             failed_event = next((e for e in events if e.get("status") == "failed"), None)
             assert failed_event is not None
             assert "timeout" in failed_event["error"].lower()
-            assert failed_event["result"]["confidence_score"] == 0.0
+            assert "confidence_score" not in failed_event["result"]
 
 
 def test_client_disconnect_stops_pipeline():

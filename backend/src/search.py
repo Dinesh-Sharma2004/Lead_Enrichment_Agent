@@ -62,7 +62,7 @@ async def _search_profiles(query: str, company_name: str) -> list[SerpSearchResu
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as session:
             for attempt in range(2):
-                async with session.get("https://serpapi.com/search", params=params) as response:
+                async with session.get("https://serpapi.com/search", params=params, allow_redirects=False) as response:
                     if response.status == 429 and attempt == 0:
                         retry_after = response.headers.get("Retry-After", "")
                         delay = min(int(retry_after), 5) if retry_after.isdecimal() and len(retry_after) <= 3 else 2

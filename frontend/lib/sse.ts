@@ -22,7 +22,8 @@ export interface StreamCallbacks {
 export async function streamEnrichment(
   domains: string[],
   callbacks: StreamCallbacks,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  websiteOnly = false
 ): Promise<void> {
   let response: Response;
 
@@ -32,7 +33,7 @@ export async function streamEnrichment(
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ domains }),
+      body: JSON.stringify({ domains, website_only: websiteOnly }),
       signal,
       cache: "no-store",
     });
@@ -147,8 +148,8 @@ function parseAndDispatchEvent(rawEvent: string, callbacks: StreamCallbacks) {
       default:
         break;
     }
-  } catch (parseError) {
-    console.error("Could not read enrichment event:", eventType, parseError);
+  } catch {
+    callbacks.onError?.("The server sent an unreadable update. Please try again.");
   }
 }
 

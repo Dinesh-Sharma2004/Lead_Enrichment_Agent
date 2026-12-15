@@ -7,11 +7,8 @@ import sys
 import os
 import asyncio
 import json
-import re
-import ipaddress
-import socket
 from pathlib import Path
-from typing import List, Optional, AsyncGenerator
+from typing import List, AsyncGenerator
 
 # ---------------------------------------------------------------------------
 # Ensure backend directory is in sys.path so `src.*` modules resolve cleanly
@@ -26,11 +23,12 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from fastapi import FastAPI, HTTPException, Request, status
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from src.browser import BrowserManager
+from src.network import domain_name as validate_and_normalize_domain
 from src.agent import process_domain
 from src.schemas import CompanyIntelligence
 from src.logger import get_logger
@@ -48,7 +46,7 @@ logger = get_logger("backend.main")
 # ---------------------------------------------------------------------------
 app = FastAPI(
     title="Autonomous Lead Enrichment Agent API",
-    description="Enterprise-grade corporate intelligence extraction engine powered by Groq LLMs and SerpAPI.",
+    description="Find people, company descriptions and public contacts with links to their sources.",
     version="2.0.0",
     docs_url="/api/docs",
     redoc_url="/api/redoc",
@@ -58,79 +56,19 @@ app = FastAPI(
 # Enable CORS for local development across Vite/Next.js and FastAPI ports
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# Limits (loaded from src.config with environment fallbacks)
-
-# SSRF and Private IP blocklists
-BLOCKED_HOSTNAMES = {
-    "localhost",
-    "127.0.0.1",
-    "0.0.0.0",
-    "::1",
-    "metadata.google.internal",
-    "instance-data",
-    "169.254.169.254",
-}
-
-DOMAIN_REGEX = re.compile(
-    r"^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$"
+    allow_origins=["http://127.0.0.1:3000", "http://localhost:3000"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 
 
 class EnrichRequest(BaseModel):
+    website_only: bool = Field(default=False, description="Skip external model and search providers.")
     domains: List[str] = Field(
         ...,
         description="List of company domains to enrich (e.g. ['stripe.com', 'linear.app'])",
         json_schema_extra={"example": ["stripe.com", "notion.so"]},
     )
-
-
-def validate_and_normalize_domain(raw_domain: str) -> str:
-    """
-    Validates, sanitizes, and normalizes a submitted domain string.
-    Guards against SSRF, internal network probing, and malicious input.
-    """
-    if not raw_domain or not isinstance(raw_domain, str):
-        raise ValueError("Domain must be a non-empty string.")
-
-    cleaned = raw_domain.strip().lower()
-
-    # Strip URL schemes
-    if cleaned.startswith("http://"):
-        cleaned = cleaned[7:]
-    elif cleaned.startswith("https://"):
-        cleaned = cleaned[8:]
-
-    # Remove paths, queries, ports, and trailing slashes
-    cleaned = cleaned.split("/")[0].split("?")[0].split("#")[0].split(":")[0].strip()
-
-    if not cleaned:
-        raise ValueError("Domain name cannot be empty.")
-
-    # Check blocked hostnames
-    if cleaned in BLOCKED_HOSTNAMES:
-        raise ValueError(f"Domain '{cleaned}' is not permitted.")
-
-    # Check if string is an IP address
-    try:
-        ip_obj = ipaddress.ip_address(cleaned)
-        if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast:
-            raise ValueError(f"IP destination '{cleaned}' is in a reserved/private range.")
-        raise ValueError(f"IP addresses are not permitted as domains: '{cleaned}'.")
-    except ValueError as e:
-        if "is not permitted" in str(e) or "reserved/private" in str(e):
-            raise
-
-    # Validate domain name syntax
-    if not DOMAIN_REGEX.match(cleaned):
-        raise ValueError(f"Invalid domain format: '{cleaned}'. Must be a valid FQDN (e.g. 'company.com').")
-
-    return cleaned
 
 
 # ---------------------------------------------------------------------------
@@ -252,10 +190,6 @@ async def enrich_stream(request: Request, body: EnrichRequest):
                         company_name=domain,
                         company_overview="",
                         extraction_status="Failed - Execution timeout budget reached.",
-                        confidence_score=0.0,
-                        llm_confidence_score=0.0,
-                        heuristic_confidence_score=0.0,
-                        confidence_rationale="Execution halted to prevent serverless function termination.",
                     )
                     failure_count += 1
                     yield format_sse("domain_failed", {
@@ -274,13 +208,15 @@ async def enrich_stream(request: Request, body: EnrichRequest):
 
                 try:
                     # Execute domain enrichment pipeline
-                    intel: CompanyIntelligence = await process_domain(domain, browser_manager)
+                    intel: CompanyIntelligence = await asyncio.wait_for(
+                        process_domain(domain, browser_manager, website_only=body.website_only), BATCH_TIMEOUT_SECONDS - elapsed
+                    )
                     
                     if intel.extraction_status.startswith("Failed"):
                         failure_count += 1
                         yield format_sse("domain_failed", {
                             "domain": domain,
-                            "status": "partial_or_failed",
+                            "status": "failed",
                             "error": intel.extraction_status,
                             "result": intel.model_dump(),
                         })
@@ -292,21 +228,19 @@ async def enrich_stream(request: Request, body: EnrichRequest):
                             "result": intel.model_dump(),
                         })
                 except Exception as exc:
-                    logger.error(f"Unhandled exception processing domain {domain}: {exc}", exc_info=True)
+                    logger.error("Enrichment failed for %s (%s)", domain, type(exc).__name__)
                     failure_count += 1
+                    reason = "Execution timeout budget reached" if isinstance(exc, asyncio.TimeoutError) else "Unexpected enrichment error"
                     err_fallback = CompanyIntelligence(
                         domain=domain,
                         company_name=domain,
                         company_overview="",
-                        extraction_status="Failed - Unexpected enrichment error",
-                        confidence_score=0.0,
-                        llm_confidence_score=0.0,
-                        heuristic_confidence_score=0.0,
+                        extraction_status=f"Failed - {reason}",
                     )
                     yield format_sse("domain_failed", {
                         "domain": domain,
                         "status": "failed",
-                        "error": "Unexpected enrichment error.",
+                        "error": reason,
                         "result": err_fallback.model_dump(),
                     })
 
@@ -325,7 +259,7 @@ async def enrich_stream(request: Request, body: EnrichRequest):
         event_generator(),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache, no-transform",
+            "Cache-Control": "no-store, no-transform",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
             "Content-Type": "text/event-stream",

@@ -22,10 +22,10 @@ SYSTEM_PROMPT = (
     "Choose concrete passages that say what the company sells or does and whom it serves. "
     "Skip slogans, navigation, testimonials, other companies, and unspecified or inferred facts. "
     "Cite the exact supplied source_url for each item. Include each item once. "
-    "Leadership must be a current founder, executive or director of the target company. "
+    "Include current founders, leadership and named staff with an explicit role at the target company. "
     "Copy a short passage containing both their name and their role, and only include a LinkedIn URL if it occurs in that source. "
     "Include only public business email addresses and phone numbers copied verbatim. "
-    "Omit any field or row without direct support. Rate your confidence in the claims you selected from 0 to 1."
+    "Omit any field or row without direct support."
 )
 
 
@@ -71,7 +71,6 @@ def get_extraction_tool_schema() -> dict[str, Any]:
                 "type": "array",
                 "items": record({"value": "Public business email or phone number as written on the page."}),
             },
-            "llm_confidence_score": {"type": "number", "minimum": 0, "maximum": 1},
         },
         "additionalProperties": False,
     }
@@ -153,40 +152,13 @@ def _apply_model_claims(intel: CompanyIntelligence, data: dict[str, Any], pages:
         intel.contact_points.append(ContactPoint(type=kind, value=value, source_url=url))
         contacts.add(value.casefold())
 
-    score = data.get("llm_confidence_score")
-    if isinstance(score, (int, float)) and not isinstance(score, bool) and 0 <= score <= 1:
-        intel.llm_confidence_score = round(score, 2)
-
-
-def calculate_heuristic_confidence(company: dict[str, Any]) -> float:
-    """Measure coverage of the five fields supported by the company website."""
-    return round(sum((
-        0.2 if company.get("company_overview") and company.get("overview_source_url") else 0.0,
-        0.1 if company.get("target_audience") and company.get("target_audience_source_url") else 0.0,
-        0.2 if any(item.get("grounded") for item in company.get("products_services", [])) else 0.0,
-        0.3 if any(item.get("grounded") for item in company.get("leadership", [])) else 0.0,
-        0.2 if any(item.get("grounded") for item in company.get("contact_points", [])) else 0.0,
-    )), 2)
-
-
 def set_extraction_status(intel: CompanyIntelligence, failure: str = "") -> CompanyIntelligence:
-    intel.heuristic_confidence_score = calculate_heuristic_confidence(intel.model_dump())
-    intel.confidence_score = round(min(intel.llm_confidence_score, intel.heuristic_confidence_score), 2)
-    missing = [
-        label for label, present in (
-            ("overview", intel.company_overview),
-            ("audience", intel.target_audience),
-            ("products or services", intel.products_services),
-            ("leadership", intel.leadership),
-            ("contacts", intel.contact_points),
-        ) if not present
-    ]
-    if failure:
-        intel.extraction_status = f"{'Partial' if intel.contact_points else 'Failed'} - {failure}"
-    elif len(missing) == 5:
-        intel.extraction_status = "Failed - No supported company details found"
+    has_details = any((intel.company_overview, intel.target_audience, intel.products_services,
+                       intel.leadership, intel.contact_points))
+    if has_details:
+        intel.extraction_status = "Complete"
     else:
-        intel.extraction_status = "Partial - Missing " + ", ".join(missing) if missing else "Complete"
+        intel.extraction_status = "Failed - " + (failure or "No supported company details found")
     return intel
 
 
@@ -201,10 +173,26 @@ async def _call_groq_with_retry(client: groq.AsyncGroq, **kwargs: Any) -> Any:
         return await client.chat.completions.create(**kwargs)
 
 
+def _model_passage(text: str, budget: int) -> str:
+    """Reserve space for team sections that follow long product descriptions."""
+    if len(text) <= budget or budget < 500:
+        return text[:budget]
+    prefix = budget // 2
+    marker = re.search(
+        r"\b(?:our team|meet the team|leadership|co[- ]?founder|founder|ceo|cto)\b",
+        text[prefix:], re.I,
+    )
+    if not marker:
+        return text[:budget]
+    start = max(prefix, prefix + marker.start() - 180)
+    return text[:prefix] + "\n…\n" + text[start:start + budget - prefix - 3]
+
+
 async def extract_structured_data(
     domain: str,
     collected_text: dict[str, str],
     mailto_by_page: Mapping[str, Sequence[str]] | None = None,
+    *, website_only: bool = False,
 ) -> CompanyIntelligence:
     """Select source passages with Groq and keep only claims supported by the submitted text."""
     intel = CompanyIntelligence(domain=domain, company_name=domain, all_processed_urls=list(collected_text))
@@ -217,9 +205,12 @@ async def extract_structured_data(
                 intel.contact_points.append(ContactPoint(type="Email", value=email, source_url=url))
                 seen_emails.add(email.casefold())
 
+    if website_only:
+        return set_extraction_status(intel)
+
     nonempty_pages = [(url, text.strip()) for url, text in collected_text.items() if text.strip()]
     page_budget = max(0, TOTAL_CONTEXT_CHAR_BUDGET) // max(1, len(nonempty_pages))
-    pages = {url: _text(text[:page_budget]) for url, text in nonempty_pages if page_budget}
+    pages = {url: _text(_model_passage(text, page_budget)) for url, text in nonempty_pages if page_budget}
     if not pages:
         return set_extraction_status(intel, "No readable website text")
     if not GROQ_API_KEY:
@@ -231,7 +222,7 @@ async def extract_structured_data(
         "pages": [{"source_url": url, "text": text} for url, text in pages.items()],
     }, ensure_ascii=False)
     try:
-        async with groq.AsyncGroq(api_key=GROQ_API_KEY, max_retries=0) as client:
+        async with groq.AsyncGroq(api_key=GROQ_API_KEY, max_retries=0, timeout=15.0) as client:
             response = await _call_groq_with_retry(
                 client,
                 messages=[
@@ -249,7 +240,7 @@ async def extract_structured_data(
             )
     except groq.AuthenticationError:
         logger.warning("Groq rejected the configured credentials for %s", domain)
-        return set_extraction_status(intel, "Groq authentication failed. Check GROQ_API_KEY.")
+        return set_extraction_status(intel, "Model authentication failed")
     except groq.APIError as error:
         logger.warning("Groq extraction failed for %s (%s)", domain, type(error).__name__)
         return set_extraction_status(intel, "Model request failed")
@@ -270,5 +261,5 @@ async def extract_structured_data(
     if not isinstance(data, dict):
         return set_extraction_status(intel, "Model returned invalid data")
 
-    _apply_model_claims(intel, data, pages)
+    _apply_model_claims(intel, data, {url: _text(collected_text[url]) for url in pages})
     return set_extraction_status(intel)

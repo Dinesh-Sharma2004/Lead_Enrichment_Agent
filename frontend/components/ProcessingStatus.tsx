@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, ChevronRight, CircleDot, Clock3, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronRight, LoaderCircle, Clock3, XCircle } from "lucide-react";
 import type { MouseEvent } from "react";
 import type { BatchStatus, CompanyIntelligence, DomainProcessingStage, DomainStatusItem } from "@/lib/types";
 
@@ -14,7 +14,6 @@ interface ProcessingStatusProps {
 
 const terminalStages = {
   Completed: { label: "Complete", Icon: CheckCircle2, color: "bg-green-100 text-green-900" },
-  "Partial extraction": { label: "Partial", Icon: AlertTriangle, color: "bg-amber-100 text-amber-900" },
   Failed: { label: "Failed", Icon: XCircle, color: "bg-rose-100 text-rose-900" },
 };
 
@@ -26,12 +25,12 @@ export function DomainStatusBadge({ stage, status }: { stage: DomainProcessingSt
   const running = status === "running" && stage !== "Queued";
   const { label, Icon, color } = isProcessed(stage) ? terminalStages[stage] : {
     label: status === "cancelled" ? "Cancelled" : status === "error" ? "Interrupted" : running ? "Running" : stage,
-    Icon: running ? CircleDot : Clock3,
+    Icon: running ? LoaderCircle : Clock3,
     color: running ? "bg-blue-100 text-blue-900" : "bg-slate-100 text-slate-700",
   };
   return (
     <span className={`inline-flex w-fit shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold leading-none ${color}`}>
-      <Icon className="h-3 w-3" aria-hidden />
+      <Icon className={Icon === LoaderCircle ? "h-3.5 w-3.5 motion-safe:animate-spin" : "h-3.5 w-3.5"} aria-hidden />
       {label}
     </span>
   );
@@ -53,6 +52,11 @@ export function ProcessingStatus({ items, companies, status, selectedDomain, onS
                     <span className="sr-only">{company.company_name}, </span>
                   )}
                   {item.domain}
+                  {company && item.stage === "Completed" && (
+                    <span className="mt-1 block text-xs font-medium text-slate-700">
+                      {company.leadership.length} {company.leadership.length === 1 ? "person" : "people"} · {company.contact_points.length} {company.contact_points.length === 1 ? "contact" : "contacts"}
+                    </span>
+                  )}
                 </span>
                 <DomainStatusBadge stage={item.stage} status={status} />
                 <ChevronRight className="company-chevron h-4 w-4 text-slate-500" aria-hidden />

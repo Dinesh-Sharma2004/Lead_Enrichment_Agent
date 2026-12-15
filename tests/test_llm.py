@@ -21,7 +21,7 @@ def test_extraction_tool_requests_evidence_without_public_output_metadata():
     properties = llm.get_extraction_tool_schema()["properties"]
     assert properties["company_overview"]["required"] == ["text", "source_url"]
     assert "evidence" in properties["leadership"]["items"]["required"]
-    assert "llm_confidence_score" in properties
+    assert "llm_confidence_score" not in properties
     assert "confidence_rationale" not in properties
     assert "total_tokens_used" not in properties
 
@@ -82,9 +82,8 @@ def test_extraction_keeps_cited_passages_and_drops_unsupported_claims(monkeypatc
     assert [(item.value, item.source_url) for item in intel.contact_points] == [
         ("sales@example.com", CONTACT), ("team@example.com", ABOUT),
     ]
-    assert intel.confidence_score == intel.heuristic_confidence_score == 0.9
-    assert intel.confidence_rationale == ""
-    assert intel.extraction_status == "Partial - Missing audience"
+    assert not any("confidence" in key for key in intel.model_dump())
+    assert intel.extraction_status == "Complete"
     assert intel.total_tokens_used == 150
     payload = json.loads(request.call_args.kwargs["messages"][1]["content"])
     assert {page["source_url"] for page in payload["pages"]} == {HOME, ABOUT}
@@ -96,9 +95,7 @@ def test_bad_model_data_preserves_real_contacts(monkeypatch, arguments):
     intel = asyncio.run(llm.extract_structured_data(
         "example.com", {CONTACT: "Contact us"}, {CONTACT: ["info@example.com"]},
     ))
-    assert intel.extraction_status.startswith("Partial")
-    assert intel.llm_confidence_score == intel.confidence_score == 0
-    assert intel.heuristic_confidence_score == 0.2
+    assert intel.extraction_status == "Complete"
     assert intel.company_overview == intel.overview_source_url == ""
     assert intel.contact_points[0].source_url == CONTACT
 
@@ -110,7 +107,7 @@ def test_crawl_keeps_footer_email_on_empty_text_page_without_model(monkeypatch):
         PageResult(CONTACT, '<footer><a href="mailto:sales@example.com">Sales</a></footer>'),
     ]))
     intel = asyncio.run(process_domain("example.com", browser))
-    assert intel.extraction_status == "Partial - Model unavailable"
+    assert intel.extraction_status == "Complete"
     assert intel.all_processed_urls == [HOME, CONTACT]
     assert intel.contact_points[0].source_url == CONTACT
 
@@ -123,7 +120,7 @@ def test_model_authentication_failure_preserves_crawled_sources(monkeypatch):
         body=None,
     )
     intel = asyncio.run(llm.extract_structured_data("example.com", {HOME: "Example Works"}))
-    assert intel.extraction_status == "Failed - Groq authentication failed. Check GROQ_API_KEY."
+    assert intel.extraction_status == "Failed - Model authentication failed"
     assert intel.all_processed_urls == [HOME]
 
 

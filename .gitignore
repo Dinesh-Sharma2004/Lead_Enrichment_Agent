@@ -2,6 +2,10 @@
 .env
 .env*.local
 
+# Generated lead data
+/output.csv
+/output.json
+
 # Node & Next.js
 node_modules/
 .next/

@@ -1,106 +1,57 @@
 import re
-from urllib.parse import urljoin, urlparse
-from typing import List, Tuple
+from urllib.parse import unquote, urljoin, urlsplit
+
 from bs4 import BeautifulSoup
+from .network import source_url
 
-RELEVANT_PATH_PATTERNS = [
-    r'/about',
-    r'/company',
-    r'/team',
-    r'/leadership',
-    r'/contact',
-    r'/pricing',
-    r'/product',
-    r'/solution',
-    r'/feature',
-    r'/career'
+PRIORITIES = [
+    re.compile(r"\b(?:team|people|leadership|founders?|management|executives?|staff|directors?)\b"),
+    re.compile(r"\b(?:about|company|who-we-are|our-story)\b"),
+    re.compile(r"\b(?:contact|connect|get-in-touch)\b"),
+    re.compile(r"\b(?:products?|services?|solutions?|features?|pricing)\b"),
 ]
+SKIP = re.compile(r"/(?:login|sign-?in|sign-?up|register|logout|account|reset|delete|unsubscribe|checkout)\b|\.(?:pdf|zip|png|jpg|svg)$", re.I)
 
-NEGATIVE_PATH_PATTERNS = [
-    r'/login',
-    r'/signin',
-    r'/signup',
-    r'/register',
-    r'/logout'
-]
 
-NEGATIVE_SUBDOMAIN_PREFIXES = [
-    'dashboard.',
-    'app.',
-    'portal.',
-    'my.'
-]
+def link_priority(url: str) -> tuple[int, int, str]:
+    path = urlsplit(url).path.lower().replace("_", "-")
+    rank = next((i for i, pattern in enumerate(PRIORITIES) if pattern.search(path)), len(PRIORITIES))
+    return rank, len(path), url
 
-def discover_links(base_url: str, html: str) -> Tuple[List[str], List[str]]:
-    """
-    Extracts internal page links and mailto email addresses from HTML content.
-    Excludes negative path patterns and auth/dashboard subdomains.
-    Returns a tuple of (prioritized_page_links, mailto_emails).
-    """
-    if not html:
-        return [], []
 
+def same_site(base_url: str, url: str) -> bool:
+    host = urlsplit(base_url).hostname.removeprefix("www.")
+    target = urlsplit(url).hostname
+    return bool(target and (target == host or target.endswith("." + host)))
+
+
+def discover_links(base_url: str, html: str) -> tuple[list[str], list[str]]:
     soup = BeautifulSoup(html, "html.parser")
-
-    base_parsed = urlparse(base_url)
-    base_domain = base_parsed.netloc
-
-    links = set()
-    mailto_emails = set()
-
-    for a_tag in soup.find_all("a", href=True):
-        href = a_tag["href"].strip()
-        if not href:
+    links, emails = set(), set()
+    host = urlsplit(base_url).hostname.removeprefix("www.")
+    for tag in soup.select("script,style,template,noscript,[hidden],[aria-hidden=true]"):
+        tag.decompose()
+    for tag in soup.select("footer,address,main,body" if link_priority(base_url)[0] == 2 else "footer,address"):
+        for address in re.findall(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}", tag.get_text(" ", strip=True)):
+            if address.lower().endswith("@" + host):
+                emails.add(address)
+    for tag in soup.select("a[href]"):
+        href = tag["href"].strip()
+        if href.lower().startswith("mailto:"):
+            email = unquote(href[7:].split("?")[0]).strip()
+            if re.fullmatch(r"[^\s@,;]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", email):
+                emails.add(email)
             continue
-
-        if href.lower().startswith('mailto:'):
-            email = href[7:].split('?')[0].strip()
-            if '@' in email and '.' in email.split('@')[-1]:
-                mailto_emails.add(email)
+        if not href or href.startswith("#"):
             continue
-
-        if href.startswith(('javascript:', 'tel:')):
+        try:
+            url = source_url(urljoin(base_url, href))
+        except ValueError:
             continue
-
-        full_url = urljoin(base_url, href)
-        parsed_url = urlparse(full_url)
-        
-        target_netloc = parsed_url.netloc if parsed_url.netloc else base_domain
-
-        # Negative subdomain check
-        if any(target_netloc.startswith(prefix) for prefix in NEGATIVE_SUBDOMAIN_PREFIXES):
+        parts = urlsplit(url)
+        if (not same_site(base_url, url) or parts.hostname.startswith(("dashboard.", "app.", "portal.", "my."))
+                or SKIP.search(unquote(parts.path)) or url.rstrip("/") == base_url.rstrip("/")
+                or (base_url.startswith("https:") and parts.scheme != "https")):
             continue
-
-        # Negative path check
-        path_lower = parsed_url.path.lower()
-        if any(re.search(pattern, path_lower) for pattern in NEGATIVE_PATH_PATTERNS):
-            continue
-
-        # Check if internal domain or subdomain
-        is_internal = False
-        if target_netloc == base_domain:
-            is_internal = True
-        elif target_netloc.endswith('.' + base_domain) or base_domain.endswith('.' + target_netloc):
-            is_internal = True
-        elif target_netloc == "":
-            is_internal = True
-
-        if is_internal and parsed_url.scheme in ('http', 'https'):
-            clean_url = f"{parsed_url.scheme}://{target_netloc}{parsed_url.path}"
-            if parsed_url.query:
-                clean_url += f"?{parsed_url.query}"
-            links.add(clean_url)
-
-    prioritized = []
-    others = []
-
-    for link in links:
-        path = urlparse(link).path.lower()
-        if any(re.search(pattern, path) for pattern in RELEVANT_PATH_PATTERNS):
-            prioritized.append(link)
-        else:
-            others.append(link)
-
-    page_links = sorted(prioritized) + sorted(others)
-    return page_links, sorted(list(mailto_emails))
-
+        links.add(url)
+    return sorted(links, key=link_priority), sorted(emails)

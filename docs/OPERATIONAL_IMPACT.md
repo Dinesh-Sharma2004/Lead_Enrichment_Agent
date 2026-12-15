@@ -1,13 +1,8 @@
-# Operational Impact & Automation Benchmark
+# Reviewing enrichment results
 
-## Manual vs Automated Research Breakdown
+Use the people and public contact counts to decide which records need review. A completed run can contain only a contact address or a company description.
 
-Manual lead enrichment across 3 to 5 subpages per company typically requires an operator **8 to 12 minutes per lead** to navigate, extract company descriptions, identify products, locate contact emails, and search LinkedIn for leadership.
-
-### Pipeline Efficiency Benchmark
-
-- **Fully Automated (Estimated 80-85% of Leads):** High confidence extractions (`confidence_score >= 0.8`) require minimal manual intervention and complete in **15-20 seconds per domain**.
-- **Human-in-the-Loop Review (Estimated 15-20% of Leads):** Lower confidence outputs (`confidence_score < 0.8`) or entries marked as `Missing` in `extraction_status` are flagged for quick targeted human review.
-
-*Note: Automation percentages and time savings represent operational estimates subject to domain variability and anti-bot measures.*
-
+- Check each person’s role and company affiliation on the linked source before outreach.
+- Treat search-only matches as unconfirmed. A company LinkedIn page does not identify an individual.
+- When the agent cannot read the site, the record shows a failure reason. Check the website address and whether the page is publicly readable.
+- Select **Website only** to skip external model and search providers. Exported files may contain contact information.

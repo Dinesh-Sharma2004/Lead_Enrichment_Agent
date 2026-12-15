@@ -14,7 +14,7 @@ import { ReviewWorkspace } from "@/components/ReviewWorkspace";
 import {
   AlertCircle,
   ExternalLink,
-  PanelsTopLeft,
+  ScanSearch,
 } from "lucide-react";
 
 export default function Home() {
@@ -25,6 +25,7 @@ export default function Home() {
   const [results, setResults] = useState<CompanyIntelligence[]>([]);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [showDomainInput, setShowDomainInput] = useState(true);
+  const [websiteOnly, setWebsiteOnly] = useState(false);
   const [batchId, setBatchId] = useState(0);
 
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -45,7 +46,7 @@ export default function Home() {
   useLayoutEffect(() => {
     if (!focusAfterChange.current) return;
     focusAfterChange.current = false;
-    if (showDomainInput) entryRef.current?.querySelector("textarea")?.focus();
+    if (showDomainInput) entryRef.current?.querySelector("input")?.focus();
     else reviewHeadingRef.current?.focus();
   }, [showDomainInput]);
 
@@ -55,10 +56,14 @@ export default function Home() {
       : [...prev, company]);
   };
 
-  const handleStartEnrichment = async (domains: string[]) => {
-    if (abortControllerRef.current) return;
+  const openReview = () => {
     focusAfterChange.current = true;
     setShowDomainInput(false);
+  };
+
+  const handleStartEnrichment = async (domains: string[]) => {
+    if (abortControllerRef.current) return;
+    let started = false;
     setBatchId((id) => id + 1);
     setResults([]);
     setBatchStatus("running");
@@ -79,6 +84,7 @@ export default function Home() {
     const finishBatch = (status: "completed" | "error", message: string | null = null) => {
       if (!isCurrentBatch()) return;
       abortControllerRef.current = null;
+      if (!started) openReview();
       setStreamError(message);
       setBatchStatus(status);
     };
@@ -88,6 +94,8 @@ export default function Home() {
       {
         onStarted: (data) => {
           if (!isCurrentBatch()) return;
+          started = true;
+          openReview();
           setStatusItems(
             data.domains.map((d) => ({
               domain: d,
@@ -112,9 +120,7 @@ export default function Home() {
               item.domain === data.domain
                 ? {
                     ...item,
-                    stage: data.result.extraction_status.startsWith("Partial")
-                      ? "Partial extraction"
-                      : "Completed",
+                    stage: "Completed",
                     result: data.result,
                   }
                 : item
@@ -143,7 +149,8 @@ export default function Home() {
         onCompleted: () => finishBatch("completed"),
         onError: (message) => finishBatch("error", message),
       },
-      controller.signal
+      controller.signal,
+      websiteOnly
     );
 
     finishBatch("error", "The connection closed before the batch finished.");
@@ -154,18 +161,19 @@ export default function Home() {
     if (!controller) return;
     abortControllerRef.current = null;
     controller.abort();
+    if (showDomainInput) openReview();
     setBatchStatus("cancelled");
   };
 
   return (
-    <main className="flex min-h-dvh flex-col lg:h-dvh">
+    <main className={`flex min-h-dvh flex-col ${showDomainInput ? "" : "lg:h-dvh"}`}>
       <header className="sticky top-0 z-40 shrink-0 border-b border-slate-200 bg-white">
         <div className="flex h-14 items-center gap-3 px-4 sm:gap-6 sm:px-7">
           <h1 className="page-enter flex min-w-0 items-center gap-2 text-sm font-bold tracking-tight sm:gap-3 sm:text-xl">
-            <PanelsTopLeft className="h-5 w-5 shrink-0 text-[var(--accent)] sm:h-6 sm:w-6" aria-hidden />
+            <ScanSearch className="h-8 w-8 shrink-0 rounded-lg bg-blue-700 p-1.5 text-white sm:h-9 sm:w-9" aria-hidden />
             Lead Enrichment
           </h1>
-          <span className="hidden h-6 border-l border-slate-200 sm:block" aria-hidden />
+          <span className="ml-auto" aria-hidden />
           <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium sm:text-sm">
             <span className={`h-2 w-2 rounded-full ${health ? "bg-green-600" : healthChecked ? "bg-rose-600" : "bg-slate-400"}`} aria-hidden />
             {health ? "API online" : healthChecked ? "API offline" : "Checking API…"}
@@ -174,7 +182,7 @@ export default function Home() {
             href="/api/docs"
             target="_blank"
             rel="noopener noreferrer"
-            className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-[var(--accent)] hover:underline sm:ml-2"
+            className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-[var(--accent)] hover:underline sm:ml-0"
             aria-label="API docs"
           >
             <span className="hidden sm:inline">API docs</span>
@@ -183,15 +191,19 @@ export default function Home() {
         </div>
       </header>
 
-      <div ref={entryRef} hidden={!showDomainInput} className="shrink-0 border-b border-slate-200 bg-slate-50 px-4 py-5 sm:px-7">
-        <DomainInput
+      <div ref={entryRef} hidden={!showDomainInput} className="shrink-0">
+        {showDomainInput && <DomainInput
+          onBack={!isLoading && statusItems.length ? openReview : undefined}
+          onCancel={handleCancel}
+          websiteOnly={websiteOnly}
+          onWebsiteOnlyChange={setWebsiteOnly}
           onEnrich={handleStartEnrichment}
           isLoading={isLoading}
           maxDomains={health?.environment?.MAX_DOMAINS_PER_REQUEST || 3}
-        />
+        />}
       </div>
 
-      {streamError && (
+      {!showDomainInput && streamError && (
         <div role="alert" className="flex shrink-0 items-start gap-3 border-b border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900 sm:px-7">
           <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
           <div className="min-w-0">
@@ -201,18 +213,20 @@ export default function Home() {
         </div>
       )}
 
-      <ReviewWorkspace
-        key={batchId}
-        headingRef={reviewHeadingRef}
-        items={statusItems}
-        onCancel={handleCancel}
-        onNewBatch={showDomainInput ? undefined : () => {
-          focusAfterChange.current = true;
-          setShowDomainInput(true);
-        }}
-        status={batchStatus}
-        companies={results}
-      />
+      <div className={showDomainInput ? "hidden" : "contents"}>
+        <ReviewWorkspace
+          key={batchId}
+          headingRef={reviewHeadingRef}
+          items={statusItems}
+          onCancel={handleCancel}
+          onNewBatch={showDomainInput ? undefined : () => {
+            focusAfterChange.current = true;
+            setShowDomainInput(true);
+          }}
+          status={batchStatus}
+          companies={results}
+        />
+      </div>
     </main>
   );
 }

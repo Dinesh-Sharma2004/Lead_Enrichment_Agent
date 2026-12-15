@@ -30,10 +30,6 @@ export interface CompanyIntelligence {
   products_services: ProductOrService[];
   contact_points: ContactPoint[];
   leadership: Leader[];
-  llm_confidence_score: number;
-  heuristic_confidence_score: number;
-  confidence_score: number;
-  confidence_rationale: string;
   extraction_status: string;
   all_processed_urls: string[];
   total_tokens_used: number;
@@ -48,7 +44,6 @@ export type DomainProcessingStage =
   | "Extracting information"
   | "Enriching leadership"
   | "Completed"
-  | "Partial extraction"
   | "Failed";
 
 export interface DomainStatusItem {

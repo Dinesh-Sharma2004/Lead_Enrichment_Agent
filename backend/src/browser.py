@@ -1,19 +1,19 @@
 import asyncio
 import aiohttp
 from dataclasses import dataclass
-from typing import Optional
+from urllib.parse import urljoin, urlsplit
+from .network import PublicResolver, public_url, source_url
 from .logger import get_logger
-from .extraction import is_blocked_page
-from .config import NETWORK_IDLE_TIMEOUT_MS, PAGE_HYDRATION_TIMEOUT_MS, MAX_RETRIES
+from .extraction import clean_html, is_blocked_page
+from .config import PAGE_HYDRATION_TIMEOUT_MS
 
 logger = get_logger(__name__)
 
 try:
-    from playwright.async_api import async_playwright, Page, BrowserContext, Error as PlaywrightError
+    from playwright.async_api import async_playwright, BrowserContext
     PLAYWRIGHT_AVAILABLE = True
 except Exception:
     PLAYWRIGHT_AVAILABLE = False
-    PlaywrightError = Exception
 
 @dataclass
 class PageResult:
@@ -43,7 +43,7 @@ class BrowserManager:
             self.browser = await self.playwright.chromium.launch(headless=True)
             logger.info("Playwright browser started.")
         except Exception as e:
-            logger.warning(f"Playwright failed to launch ({str(e)}). Switching to HTTP fallback scraper.")
+            logger.warning("Using HTTP scraping (%s)", type(e).__name__)
             self.use_fallback = True
 
     async def stop(self) -> None:
@@ -59,100 +59,87 @@ class BrowserManager:
                 pass
         logger.info("Browser manager stopped.")
 
-    async def _http_fallback_get(self, url: str) -> PageResult:
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.9"
-        }
-        timeout = aiohttp.ClientTimeout(total=self.timeout_sec)
-        connector = aiohttp.TCPConnector(ssl=False)
+    async def _fetch(self, session, url, limit, *, script=False, origin=None):
+        for _ in range(6):
+            if origin and urlsplit(url)[:2] != origin:
+                raise ValueError("Unexpected asset origin")
+            async with session.get(public_url(url), allow_redirects=False) as response:
+                if response.status in (301, 302, 303, 307, 308):
+                    location = response.headers.get("Location")
+                    if not location:
+                        raise ValueError("Redirect without a destination")
+                    target = urljoin(str(response.url), location)
+                    if response.url.scheme == "https" and urlsplit(target).scheme != "https":
+                        raise ValueError("Insecure redirect")
+                    url = target
+                    continue
+                if response.status >= 400:
+                    return PageResult(source_url(url), "", status=response.status)
+                if not script and response.content_type not in ("text/html", "application/xhtml+xml", "text/plain"):
+                    raise ValueError("Unsupported document type")
+                body = bytearray()
+                async for block in response.content.iter_chunked(65536):
+                    if len(body) + len(block) > limit:
+                        raise ValueError("Document size limit exceeded")
+                    body.extend(block)
+                encoding = response.charset or "utf-8"
+                return PageResult(source_url(str(response.url)), body.decode(encoding, errors="replace"),
+                                  status=response.status)
+        raise ValueError("Too many redirects")
+
+    async def _render_shell(self, session, result):
+        # Keep the browser offline. Only the validated HTTP client can retrieve scripts.
+        context: BrowserContext = await self.browser.new_context(service_workers="block", offline=True)
+        remaining_scripts = 24
+
+        async def intercept(route):
+            nonlocal remaining_scripts
+            request = route.request
+            if request.url == result.final_url and request.resource_type == "document":
+                return await route.fulfill(content_type="text/html", body=result.html)
+            if (remaining_scripts and request.resource_type in ("script", "fetch", "xhr")
+                    and request.method == "GET" and urlsplit(request.url).hostname == urlsplit(result.final_url).hostname):
+                remaining_scripts -= 1
+                try:
+                    asset = await self._fetch(session, request.url, 2_000_000, script=True,
+                                              origin=urlsplit(result.final_url)[:2])
+                    mime = "text/javascript" if request.resource_type == "script" else "application/json"
+                    return await route.fulfill(content_type=mime, body=asset.html, status=asset.status)
+                except (aiohttp.ClientError, OSError, ValueError, LookupError):
+                    pass
+            await route.abort()
+
         try:
-            async with aiohttp.ClientSession(headers=headers, timeout=timeout, connector=connector) as session:
-                async with session.get(url, allow_redirects=True) as resp:
-                    status_code = resp.status
-                    if status_code < 400:
-                        html = await resp.text()
-                        final_url = str(resp.url)
-                        blocked = is_blocked_page(html)
-                        return PageResult(final_url=final_url, html=html, blocked=blocked, status=status_code)
-                    else:
-                        logger.warning(f"HTTP fallback load {url} - Status: {status_code}")
-                        return PageResult(final_url=url, html="", blocked=False, status=status_code)
-        except Exception as e:
-            logger.error(f"HTTP fallback error for {url}: {str(e)}")
-            return PageResult(final_url=url, html="", blocked=False, status=500)
+            await context.route("**/*", intercept)
+            page = await context.new_page()
+            await page.goto(result.final_url, wait_until="domcontentloaded", timeout=self.timeout)
+            await page.wait_for_timeout(PAGE_HYDRATION_TIMEOUT_MS)
+            rendered = await page.content()
+            if len(rendered) <= 4_000_000 and len(clean_html(rendered)) > len(clean_html(result.html)):
+                result.html = rendered
+                result.blocked = is_blocked_page(rendered)
+        finally:
+            await context.close()
+
+    async def _load(self, url):
+        connector = aiohttp.TCPConnector(resolver=PublicResolver(), limit=6)
+        headers = {"User-Agent": "Mozilla/5.0 (compatible; LeadEnrichment/1.0)", "Accept": "text/html,*/*;q=0.8"}
+        async with aiohttp.ClientSession(connector=connector, headers=headers, cookie_jar=aiohttp.DummyCookieJar()) as session:
+            result = await self._fetch(session, url, 4_000_000)
+            if not result.html:
+                return result
+            result.blocked = is_blocked_page(result.html)
+            if self.browser and not result.blocked and len(clean_html(result.html)) < 250:
+                try:
+                    await self._render_shell(session, result)
+                except Exception as error:
+                    logger.warning("Using original page HTML (%s)", type(error).__name__)
+            return result
 
     async def get_page_content(self, url: str) -> PageResult:
-        """
-        Navigates to the URL with layered waiting, retry with exponential backoff for transient failures,
-        and bot-block detection. Gracefully falls back to HTTP scraping when headless browser is unavailable.
-        Returns a PageResult object.
-        """
         async with self.semaphore:
-            if self.use_fallback or not self.browser:
-                return await self._http_fallback_get(url)
-
-            attempts = MAX_RETRIES + 1
-
-            for attempt in range(attempts):
-                context: Optional[BrowserContext] = None
-                try:
-                    context = await self.browser.new_context(
-                        user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-                        viewport={'width': 1920, 'height': 1080}
-                    )
-                    page = await context.new_page()
-                    page.set_default_timeout(self.timeout)
-
-                    logger.info(f"Navigating to {url} (Attempt {attempt + 1}/{attempts})")
-                    response = await page.goto(url, wait_until="domcontentloaded")
-
-                    status_code = response.status if response else 200
-
-                    # 4xx client errors should not be retried
-                    if 400 <= status_code < 500:
-                        logger.warning(f"Failed to load {url} - Client Error Status: {status_code}")
-                        return PageResult(final_url=url, html="", blocked=False, status=status_code)
-
-                    # 5xx server errors trigger retry
-                    if status_code >= 500:
-                        raise PlaywrightError(f"Server error HTTP {status_code}")
-
-                    # Layered wait: networkidle (optional/best-effort)
-                    try:
-                        await page.wait_for_load_state("networkidle", timeout=NETWORK_IDLE_TIMEOUT_MS)
-                    except Exception:
-                        pass
-
-                    # Scroll step to trigger lazy load
-                    try:
-                        await page.evaluate("window.scrollBy(0, 500)")
-                    except Exception:
-                        pass
-
-                    # Bounded hydration wait
-                    await page.wait_for_timeout(PAGE_HYDRATION_TIMEOUT_MS)
-
-                    html = await page.content()
-                    final_url = page.url
-                    blocked = is_blocked_page(html)
-
-                    if blocked:
-                        logger.warning(f"Bot block / interstitial detected on {url}")
-
-                    return PageResult(final_url=final_url, html=html, blocked=blocked, status=status_code)
-
-                except Exception as e:
-                    if attempt < MAX_RETRIES:
-                        backoff = 1.0 * (2 ** attempt)
-                        logger.warning(f"Attempt {attempt + 1}/{attempts} failed for {url}: {str(e)}. Retrying in {backoff}s...")
-                        await asyncio.sleep(backoff)
-                    else:
-                        logger.error(f"All Playwright retries exhausted for {url}: {str(e)}. Trying HTTP fallback...")
-                        return await self._http_fallback_get(url)
-                finally:
-                    if context:
-                        await context.close()
-
-            return PageResult(final_url=url, html="", blocked=False, status=500)
+            try:
+                return await asyncio.wait_for(self._load(url), timeout=self.timeout_sec)
+            except (aiohttp.ClientError, OSError, ValueError, LookupError, asyncio.TimeoutError) as error:
+                logger.warning("Website request failed (%s)", type(error).__name__)
+                return PageResult("", "", status=500)

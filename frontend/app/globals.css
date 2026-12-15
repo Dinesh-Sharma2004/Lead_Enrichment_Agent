@@ -26,9 +26,56 @@ body {
   }
 
   .secondary-button {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold transition-colors hover:border-blue-500 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60;
   }
 }
+
+.entry-hero {
+  overflow: hidden;
+  background: radial-gradient(ellipse at 80% 20%, #154ec0, transparent 58%), linear-gradient(110deg, #081536, #103784);
+}
+
+.entry-orbit {
+  position: absolute;
+  top: calc(50% - 30px);
+  right: 4rem;
+  width: 210px;
+  aspect-ratio: 1;
+  transform: translateY(-50%);
+  place-items: center;
+  color: white;
+  border: 1px solid #80beff90;
+  border-radius: 50%;
+  box-shadow: 0 0 0 44px #629dff15, 0 0 0 45px #94baff36, 0 0 0 98px #629dff0a, 0 0 0 99px #94baff22;
+}
+
+.entry-orbit::before {
+  content: "";
+  position: absolute;
+  inset: 28%;
+  z-index: -1;
+  border-radius: 1.6rem;
+  border: 1px solid #86adff;
+  background: linear-gradient(135deg, #436fff, #113cd0);
+  box-shadow: 0 15px 40px #071f7680;
+}
+
+.entry-orbit span {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  background: white;
+  color: #103784;
+  box-shadow: 0 6px 24px #001b6c70;
+  transition: transform 240ms ease-out, background 240ms ease-out;
+}
+.entry-orbit span:nth-of-type(1) { top: 0; left: 8px; }
+.entry-orbit span:nth-of-type(2) { top: 34%; right: -24px; }
+.entry-orbit span:nth-of-type(3) { bottom: -16px; left: 38px; }
+.entry-orbit[data-ready="true"] span { background: #64eac8; transform: scale(1.12); }
 
 .page-enter {
   animation: page-enter 240ms ease-out both;
@@ -53,7 +100,7 @@ button.company-row:focus-visible {
 }
 
 button.company-row[aria-current="true"] {
-  background: #e8f0ff;
+  background: #dce9ff;
   box-shadow: inset 4px 0 var(--accent);
   font-weight: 650;
 }
@@ -190,6 +237,8 @@ button.company-row:is(:hover, :focus-visible, [aria-current="true"]) .company-ch
     animation: none;
   }
 
+  .entry-orbit span,
+  .transition-colors,
   .batch-progress-fill,
   .batch-progress-finished,
   .company-row,

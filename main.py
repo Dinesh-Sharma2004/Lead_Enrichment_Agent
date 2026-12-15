@@ -1,6 +1,7 @@
 import asyncio
 import sys
 import json
+import re
 import pandas as pd
 from pathlib import Path
 
@@ -11,11 +12,18 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from src.browser import BrowserManager
+from src.network import domain_name
 from src.agent import process_domain
 from src.logger import get_logger
 from src.config import MAX_CONCURRENT_DOMAINS
 
 logger = get_logger("main")
+
+def safe_csv_cell(value):
+    if isinstance(value, str) and re.match(r"^[\s\ufeff]*[=+@-]", value):
+        return "'" + value
+    return value
+
 
 async def main():
     if len(sys.argv) < 2:
@@ -28,7 +36,16 @@ async def main():
         sys.exit(1)
 
     with open(input_file, 'r') as f:
-        domains = [line.strip() for line in f if line.strip()]
+        domains = []
+        for line_number, line in enumerate(f, 1):
+            if not line.strip():
+                continue
+            try:
+                domains.append(domain_name(line))
+            except ValueError:
+                logger.warning("Skipping invalid website on line %s", line_number)
+        if not domains:
+            sys.exit("No valid websites supplied.")
 
     logger.info(f"Loaded {len(domains)} domains from {input_file}")
 
@@ -46,15 +63,12 @@ async def main():
     from src.schemas import CompanyIntelligence
     for domain, res in zip(domains, raw_results):
         if isinstance(res, Exception):
-            logger.error(f"Unhandled exception processing domain {domain}: {res}")
+            logger.error("Domain processing failed (%s)", type(res).__name__)
             fallback = CompanyIntelligence(
                 domain=domain,
                 company_name=domain.split('.')[0].capitalize(),
                 company_overview="",
-                extraction_status=f"Failed - Unhandled exception: {res}",
-                confidence_score=0.0,
-                llm_confidence_score=0.0,
-                heuristic_confidence_score=0.0
+                extraction_status="Failed - Unable to process domain",
             )
             results.append(fallback)
         else:
@@ -73,9 +87,9 @@ async def main():
         row = res.model_dump()
         row['products_services'] = "; ".join([p['name'] for p in row['products_services']])
         row['contact_points'] = "; ".join([f"{c['type']}: {c['value']}" for c in row['contact_points']])
-        row['leadership'] = "; ".join([f"{l['name']} ({l['role']})" for l in row['leadership']])
+        row['leadership'] = "; ".join([f"{l['name']} ({l['role']}) {l['linkedin_url'] or ''} {l['source_url']}" + ("" if l['grounded'] else " [Unconfirmed]") for l in row['leadership']])
         row['all_processed_urls'] = ", ".join(row['all_processed_urls'])
-        csv_rows.append(row)
+        csv_rows.append({key: safe_csv_cell(value) for key, value in row.items()})
         
     df = pd.DataFrame(csv_rows)
     df.to_csv("output.csv", index=False)
