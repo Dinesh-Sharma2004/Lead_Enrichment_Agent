@@ -4,11 +4,10 @@ import { useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, Building2, CheckCircle2, Globe2, LoaderCircle, Mail, Plus, UserRound, X } from "lucide-react";
 
 interface DomainInputProps {
+  profileSearchAvailable: boolean;
   onEnrich: (domains: string[]) => void;
   isLoading: boolean;
   maxDomains: number;
-  websiteOnly: boolean;
-  onWebsiteOnlyChange: (enabled: boolean) => void;
   onCancel: () => void;
   onBack?: () => void;
 }
@@ -16,7 +15,7 @@ interface DomainInputProps {
 const DOMAIN_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 function website(value: string) {
-  const raw = value.trim();
+  const raw = value.trim().replace(/\s*\.$/, "");
   if (!raw || /[\\\s]/.test(raw)) return "";
   try {
     const url = new URL(raw.includes("://") ? raw : "https://" + raw);
@@ -29,12 +28,19 @@ function website(value: string) {
   }
 }
 
-export function DomainInput({ onEnrich, isLoading, maxDomains, onCancel, onBack, websiteOnly, onWebsiteOnlyChange }: DomainInputProps) {
+function splitWebsites(value: string) {
+  // A single URL can have commas in its path or query.
+  if (website(value)) return [value.trim()];
+  return value.split(/[\r\n,]+/).map(entry => entry.trim()).filter(Boolean);
+}
+
+export function DomainInput({ onEnrich, profileSearchAvailable, isLoading, maxDomains, onCancel, onBack }: DomainInputProps) {
   const [rows, setRows] = useState([""]);
   const [error, setError] = useState<{ index: number; message: string }>();
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
-  const hosts = rows.map(website);
-  const ready = new Set(hosts.filter(Boolean)).size;
+  const entries = rows.map(row => splitWebsites(row).map(website));
+  const domains = Array.from(new Set(entries.flat().filter(Boolean)));
+  const ready = domains.length;
 
   function update(next: string[], focus?: number) {
     setRows(next);
@@ -45,15 +51,15 @@ export function DomainInput({ onEnrich, isLoading, maxDomains, onCancel, onBack,
   function submit(event: FormEvent) {
     event.preventDefault();
     if (isLoading) return;
-    const invalid = rows.findIndex((row, i) => row.trim() && !hosts[i]);
+    const invalid = rows.findIndex((row, i) => row.trim() && (!entries[i].length || entries[i].includes("")));
     if (invalid >= 0 || !ready || ready > maxDomains) {
       const index = Math.max(invalid, 0);
-      setError({ index, message: ready > maxDomains ? "Remove extra websites to fit the batch limit." :
-        "Enter a public company website like vizuara.com, without a username or password." });
+      setError({ index, message: ready > maxDomains ? "Enter up to " + maxDomains + " websites per batch." :
+        "Enter a public website like stripe.com. Separate multiple websites with commas." });
       inputs.current[index]?.focus();
       return;
     }
-    onEnrich(Array.from(new Set(hosts.filter(Boolean))));
+    onEnrich(domains);
   }
 
   return (
@@ -82,7 +88,10 @@ export function DomainInput({ onEnrich, isLoading, maxDomains, onCancel, onBack,
             <span className="text-sm font-medium tabular-nums text-slate-600" aria-live="polite">{ready} of {maxDomains} ready</span>
           </div>
           <div className="space-y-3">
-            {rows.map((row, index) => (
+            {rows.map((row, index) => {
+              const valid = entries[index].length > 0 && entries[index].every(Boolean);
+              const duplicate = valid && entries[index].every(host => entries.slice(0, index).flat().includes(host));
+              return (
               <div key={index} className="record-body">
                 <div className="flex min-h-14 items-center gap-3 rounded-xl border-2 border-slate-300 px-3 transition-colors focus-within:border-blue-600 focus-within:ring-4 focus-within:ring-blue-100 has-[[aria-invalid=true]]:border-rose-600 sm:px-4">
                   <Globe2 aria-hidden className="shrink-0 text-blue-700" size={21} />
@@ -92,7 +101,7 @@ export function DomainInput({ onEnrich, isLoading, maxDomains, onCancel, onBack,
                     ref={(node) => { inputs.current[index] = node; }}
                     autoCapitalize="none" autoComplete="off" spellCheck={false} inputMode="url"
                     className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-slate-500 sm:text-lg"
-                    placeholder="e.g. vizuara.com"
+                    placeholder="e.g. stripe.com"
                     value={row}
                     disabled={isLoading}
                     aria-invalid={error?.index === index}
@@ -100,8 +109,7 @@ export function DomainInput({ onEnrich, isLoading, maxDomains, onCancel, onBack,
                     onChange={(event) => update(rows.map((r, i) => i === index ? event.target.value : r))}
                     onPaste={(event) => {
                       const pasted = event.clipboardData.getData("text").trim();
-                      if (!pasted.includes("\n") && website(pasted)) return;
-                      const values = pasted.split(/[\n,]+/).map(v => v.trim()).filter(Boolean);
+                      const values = splitWebsites(pasted);
                       if (values.length < 2) return;
                       event.preventDefault();
                       const next = [...rows.slice(0, index), ...values, ...rows.slice(index + 1)].filter(v => v.trim());
@@ -110,7 +118,7 @@ export function DomainInput({ onEnrich, isLoading, maxDomains, onCancel, onBack,
                       } else update(next, next.length - 1);
                     }}
                   />
-                  {hosts[index] && <CheckCircle2 aria-label="Valid website" className="shrink-0 text-emerald-700" size={20} />}
+                  {valid && <CheckCircle2 aria-label="Valid website" className="shrink-0 text-emerald-700" size={20} />}
                   {(rows.length > 1 || row) && <button type="button" disabled={isLoading} aria-label={rows.length > 1 ? "Remove website " + (index + 1) : "Clear website"}
                     className="grid h-10 w-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-rose-700"
                     onClick={() => update(rows.length === 1 ? [""] : rows.filter((_, i) => i !== index), Math.max(index - 1, 0))}>
@@ -118,21 +126,22 @@ export function DomainInput({ onEnrich, isLoading, maxDomains, onCancel, onBack,
                   </button>}
                 </div>
                 {error?.index === index ? <p role="alert" id="website-error" className="mt-2 text-sm font-medium text-rose-800">{error.message}</p> :
-                  hosts[index] && <p className="mt-2 break-all text-sm font-medium text-emerald-800">{hosts.indexOf(hosts[index]) < index ? "Already added" : "Ready to search"} · {hosts[index]}</p>}
+                  valid && <p className="mt-2 break-all text-sm font-medium text-emerald-800">{duplicate ? "Already added" : "Ready to search"} · {entries[index].join(", ")}</p>}
               </div>
-            ))}
+              );
+            })}
           </div>
           <p id="website-help" className="mt-3 text-sm leading-6 text-slate-600">
-            Paste a website or a list, one per line. Only domains are submitted.{" "}
-            {!rows.some(r => r.trim()) && <button type="button" className="font-semibold text-blue-700 hover:underline" onClick={() => update(["vizuara.com"], 0)}>Try vizuara.com</button>}
+            Separate websites with commas or paste one per line.{" "}
+            {!rows.some(r => r.trim()) && <button type="button" className="font-semibold text-blue-700 hover:underline" onClick={() => update(["stripe.com"], 0)}>Try stripe.com</button>}
           </p>
-          <label className="mt-4 flex w-fit cursor-pointer items-start gap-2 text-sm text-slate-700">
-            <input type="checkbox" disabled={isLoading} checked={websiteOnly} onChange={(event) => onWebsiteOnlyChange(event.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-blue-700 focus-visible:outline-blue-700" />
-            <span><strong>Website only</strong> · Skip Groq and external search when finding leads.</span>
-          </label>
+          {profileSearchAvailable && (
+            <p className="mt-1 text-sm text-slate-600">
+              Profile searches use public names and company names on SerpAPI.
+            </p>
+          )}
           <div className="mt-6 flex flex-col gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between">
-            {isLoading ? <button type="button" className="secondary-button min-h-12 text-rose-800" onClick={onCancel}>Cancel</button> : rows.length < maxDomains && <button type="button" className="secondary-button min-h-12 text-blue-700" onClick={() => update([...rows, ""], rows.length)}>
+            {isLoading ? <button type="button" className="secondary-button min-h-12 text-rose-800" onClick={onCancel}>Cancel</button> : rows.length < maxDomains && ready < maxDomains && <button type="button" className="secondary-button min-h-12 text-blue-700" onClick={() => update([...rows, ""], rows.length)}>
               <Plus size={18} aria-hidden /> Add website
             </button>}
             <button type="submit" disabled={isLoading} aria-busy={isLoading} className="run-button inline-flex h-12 w-full items-center justify-center gap-3 rounded-lg text-base font-semibold text-white sm:ml-auto sm:w-56">

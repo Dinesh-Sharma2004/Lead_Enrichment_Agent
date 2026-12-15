@@ -85,9 +85,23 @@ async def main():
     csv_rows = []
     for res in results:
         row = res.model_dump()
-        row['products_services'] = "; ".join([p['name'] for p in row['products_services']])
+        row['products_services'] = "; ".join(
+            f"{p['name']}: {p['description']} ({p['source_url']})" for p in row['products_services']
+        )
         row['contact_points'] = "; ".join([f"{c['type']}: {c['value']}" for c in row['contact_points']])
-        row['leadership'] = "; ".join([f"{l['name']} ({l['role']}) {l['linkedin_url'] or ''} {l['source_url']}" + ("" if l['grounded'] else " [Unconfirmed]") for l in row['leadership']])
+        leads = []
+        for person in row["leadership"]:
+            details = [f"{person['name']} ({person['role']})", person["source_url"]]
+            for point in person["contact_points"]:
+                details.append(f"{point['type']}: {point['value']} ({point['source_url']})")
+            if person["linkedin_url"]:
+                details.append(person["linkedin_url"])
+                if person["linkedin_source_url"] and person["linkedin_source_url"] not in details:
+                    details.append(person["linkedin_source_url"])
+                if not person["linkedin_grounded"] or not person["grounded"]:
+                    details.append("[Unconfirmed]")
+            leads.append(" ".join(details))
+        row["leadership"] = "; ".join(leads)
         row['all_processed_urls'] = ", ".join(row['all_processed_urls'])
         csv_rows.append({key: safe_csv_cell(value) for key, value in row.items()})
         

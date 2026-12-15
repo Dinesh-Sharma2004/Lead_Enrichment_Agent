@@ -192,7 +192,6 @@ async def extract_structured_data(
     domain: str,
     collected_text: dict[str, str],
     mailto_by_page: Mapping[str, Sequence[str]] | None = None,
-    *, website_only: bool = False,
 ) -> CompanyIntelligence:
     """Select source passages with Groq and keep only claims supported by the submitted text."""
     intel = CompanyIntelligence(domain=domain, company_name=domain, all_processed_urls=list(collected_text))
@@ -204,9 +203,6 @@ async def extract_structured_data(
             if EMAIL.fullmatch(email) and email.casefold() not in seen_emails:
                 intel.contact_points.append(ContactPoint(type="Email", value=email, source_url=url))
                 seen_emails.add(email.casefold())
-
-    if website_only:
-        return set_extraction_status(intel)
 
     nonempty_pages = [(url, text.strip()) for url, text in collected_text.items() if text.strip()]
     page_budget = max(0, TOTAL_CONTEXT_CHAR_BUDGET) // max(1, len(nonempty_pages))

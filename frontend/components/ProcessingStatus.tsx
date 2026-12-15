@@ -45,6 +45,7 @@ export function ProcessingStatus({ items, companies, status, selectedDomain, onS
         <ul className="divide-y divide-slate-200 border-b border-slate-200">
           {items.map((item) => {
             const company = byDomain.get(item.domain);
+            const reachable = company?.leadership.filter((person) => (person.linkedin_url && (person.linkedin_grounded ?? person.grounded)) || person.contact_points?.length).length ?? 0;
             const content = (
               <>
                 <span className="min-w-0 break-all text-sm sm:text-base">
@@ -54,7 +55,7 @@ export function ProcessingStatus({ items, companies, status, selectedDomain, onS
                   {item.domain}
                   {company && item.stage === "Completed" && (
                     <span className="mt-1 block text-xs font-medium text-slate-700">
-                      {company.leadership.length} {company.leadership.length === 1 ? "person" : "people"} · {company.contact_points.length} {company.contact_points.length === 1 ? "contact" : "contacts"}
+                      {company.leadership.length} {company.leadership.length === 1 ? "person" : "people"} · {reachable} with published contacts
                     </span>
                   )}
                 </span>

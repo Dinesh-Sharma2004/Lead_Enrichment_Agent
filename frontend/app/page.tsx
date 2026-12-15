@@ -25,7 +25,6 @@ export default function Home() {
   const [results, setResults] = useState<CompanyIntelligence[]>([]);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [showDomainInput, setShowDomainInput] = useState(true);
-  const [websiteOnly, setWebsiteOnly] = useState(false);
   const [batchId, setBatchId] = useState(0);
 
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -149,8 +148,7 @@ export default function Home() {
         onCompleted: () => finishBatch("completed"),
         onError: (message) => finishBatch("error", message),
       },
-      controller.signal,
-      websiteOnly
+      controller.signal
     );
 
     finishBatch("error", "The connection closed before the batch finished.");
@@ -195,11 +193,10 @@ export default function Home() {
         {showDomainInput && <DomainInput
           onBack={!isLoading && statusItems.length ? openReview : undefined}
           onCancel={handleCancel}
-          websiteOnly={websiteOnly}
-          onWebsiteOnlyChange={setWebsiteOnly}
+          profileSearchAvailable={Boolean(health?.environment?.ENABLE_SERPAPI && health.environment.SERPAPI_API_KEY_configured)}
           onEnrich={handleStartEnrichment}
           isLoading={isLoading}
-          maxDomains={health?.environment?.MAX_DOMAINS_PER_REQUEST || 3}
+          maxDomains={health?.environment?.MAX_DOMAINS_PER_REQUEST || 10}
         />}
       </div>
 

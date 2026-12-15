@@ -47,14 +47,19 @@ def test_credentials_are_not_reflected_in_validation_errors():
     assert "private" not in response.text
 
 
-def test_stream_honors_website_only_and_redacts_internal_errors():
+def test_legacy_provider_flags_are_not_silently_ignored():
+    response = client.post("/api/enrich/stream", json={"domains": ["example.com"], "website_only": True})
+    assert response.status_code == 422
+
+
+def test_stream_redacts_internal_errors():
     with (
         patch("backend.main.process_domain", new=AsyncMock(side_effect=RuntimeError("private token"))) as process,
         patch("src.browser.BrowserManager.start", new=AsyncMock()),
         patch("src.browser.BrowserManager.stop", new=AsyncMock()),
     ):
-        response = client.post("/api/enrich/stream", json={"domains": ["example.com"], "website_only": True})
-    assert process.await_args.kwargs["website_only"] is True
+        response = client.post("/api/enrich/stream", json={"domains": ["example.com"]})
+    process.assert_awaited_once()
     assert "event: domain_failed" in response.text
     assert "private token" not in response.text
     assert "no-store" in response.headers["cache-control"]
@@ -99,17 +104,33 @@ def test_validation_duplicate_domains_deduplication():
                 assert data["total"] == 1
 
 
+def test_ten_unique_domains_fit_one_batch():
+    domains = [f"domain{i}.com" for i in range(10)]
+    async def enrich(domain, browser):
+        return CompanyIntelligence(domain=domain, company_name=domain)
+
+    with (
+        patch("backend.main.process_domain", new=AsyncMock(side_effect=enrich)) as process,
+        patch("src.browser.BrowserManager.start", new=AsyncMock()),
+        patch("src.browser.BrowserManager.stop", new=AsyncMock()),
+    ):
+        response = client.post("/api/enrich/stream", json={"domains": [*domains, "https://DOMAIN0.com/"]})
+    assert response.status_code == 200
+    assert process.await_count == 10
+    assert response.text.count("event: domain_completed") == 10
+
+
 def test_validation_exceeding_domain_count():
     """Verify rejection when domain count exceeds allowed maximum."""
-    domains = [f"domain{i}.com" for i in range(10)]
+    domains = [f"domain{i}.com" for i in range(11)]
     response = client.post("/api/enrich/stream", json={"domains": domains})
     assert response.status_code == 400
-    assert "Maximum" in response.json()["detail"]
+    assert "Maximum 10 domains" in response.json()["detail"]
 
 
 def test_streaming_success_and_failure_isolation():
     """Verify SSE streaming with one successful domain and one failed domain."""
-    def fake_process(domain, bm, *, website_only):
+    def fake_process(domain, bm):
         if domain == "error.com":
             raise RuntimeError("Scraper network timeout")
         return CompanyIntelligence(

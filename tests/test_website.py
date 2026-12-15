@@ -16,8 +16,8 @@ HOME = "https://example.com/"
 def test_late_team_survives_model_failure_and_redirect(monkeypatch):
     monkeypatch.setattr(llm, "GROQ_API_KEY", None)
     monkeypatch.setattr(agent, "ENABLE_SERPAPI", True)
-    search = AsyncMock()
-    monkeypatch.setattr(agent, "search_leadership", search)
+    search = AsyncMock(return_value=[])
+    monkeypatch.setattr(agent, "search_person_linkedin", search)
     html = """
     <meta property="og:site_name" content="Example Labs">
     <meta name="description" content="Example Labs builds software for research teams.">
@@ -44,19 +44,19 @@ def test_late_team_survives_model_failure_and_redirect(monkeypatch):
         ("Dr. Jo Smith", "Co-founder", None, HOME),
         ("Jay Doe", "CEO", "https://linkedin.com/in/jay", HOME),
     ]
-    search.assert_not_awaited()
+    search.assert_awaited_once_with("Dr. Jo Smith", "Example Labs")
 
 
-def test_website_only_uses_no_provider_even_when_people_are_missing(monkeypatch):
-    monkeypatch.setattr(agent, "ENABLE_SERPAPI", True)
-    monkeypatch.setattr(llm, "GROQ_API_KEY", "unused")
+def test_unconfigured_providers_do_not_block_website_results(monkeypatch):
+    monkeypatch.setattr(agent, "ENABLE_SERPAPI", False)
+    monkeypatch.setattr(llm, "GROQ_API_KEY", None)
     model, search = MagicMock(), AsyncMock()
     monkeypatch.setattr(llm.groq, "AsyncGroq", model)
     monkeypatch.setattr(agent, "search_leadership", search)
     page = PageResult(HOME, '<meta property="og:site_name" content="Example Labs">'
                            '<p>Example Labs publishes software that research teams use to study weather.</p>')
     browser = SimpleNamespace(get_page_content=AsyncMock(return_value=page))
-    result = asyncio.run(agent.process_domain("example.com", browser, website_only=True))
+    result = asyncio.run(agent.process_domain("example.com", browser))
     assert result.company_overview.startswith("Example Labs")
     assert result.leadership == []
     model.assert_not_called()
@@ -65,6 +65,8 @@ def test_website_only_uses_no_provider_even_when_people_are_missing(monkeypatch)
 
 def test_second_hop_team_precedes_product_pages(monkeypatch):
     monkeypatch.setattr(agent, "MAX_PAGES_PER_DOMAIN", 3)
+    monkeypatch.setattr(llm, "GROQ_API_KEY", None)
+    monkeypatch.setattr(agent, "ENABLE_SERPAPI", False)
     pages = {
         HOME.rstrip("/"): '<a href="/products">Products</a><a href="/about-us?ref=tracking">About</a>',
         HOME + "about-us": '<a href="/people">People</a><a href="https://other.com/team">Other</a>',
@@ -74,7 +76,7 @@ def test_second_hop_team_precedes_product_pages(monkeypatch):
     async def get(url):
         return PageResult(url, pages[url])
 
-    result = asyncio.run(agent.process_domain("example.com", SimpleNamespace(get_page_content=get), website_only=True))
+    result = asyncio.run(agent.process_domain("example.com", SimpleNamespace(get_page_content=get)))
     assert result.all_processed_urls == list(pages)
     assert result.leadership[0].name == "Sam Jones"
 
@@ -86,7 +88,7 @@ def test_structured_organization_ignores_other_companies():
         {"@type":"Organization","url":"https://example.com","name":"Example",
         "founder":{"@type":"Person","name":"Pat Lee","sameAs":["https://linkedin.com/in/pat"]}}
     ]}</script>"""
-    name, _, people = site_facts(html, HOME)
+    name, _, people, _ = site_facts(html, HOME)
     assert name == "Example"
     assert people[0].role == "Founder"
     assert people[0].linkedin_url == "https://linkedin.com/in/pat"

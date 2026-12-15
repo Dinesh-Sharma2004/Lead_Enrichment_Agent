@@ -63,7 +63,8 @@ app.add_middleware(
 
 
 class EnrichRequest(BaseModel):
-    website_only: bool = Field(default=False, description="Skip external model and search providers.")
+    # Reject legacy privacy flags rather than silently ignoring an old opt-out.
+    model_config = {"extra": "forbid"}
     domains: List[str] = Field(
         ...,
         description="List of company domains to enrich (e.g. ['stripe.com', 'linear.app'])",
@@ -209,7 +210,8 @@ async def enrich_stream(request: Request, body: EnrichRequest):
                 try:
                     # Execute domain enrichment pipeline
                     intel: CompanyIntelligence = await asyncio.wait_for(
-                        process_domain(domain, browser_manager, website_only=body.website_only), BATCH_TIMEOUT_SECONDS - elapsed
+                        process_domain(domain, browser_manager),
+                        BATCH_TIMEOUT_SECONDS - elapsed
                     )
                     
                     if intel.extraction_status.startswith("Failed"):

@@ -5,16 +5,29 @@ from bs4 import BeautifulSoup
 from .network import source_url
 
 PRIORITIES = [
-    re.compile(r"\b(?:team|people|leadership|founders?|management|executives?|staff|directors?)\b"),
+    re.compile(r"\b(?:team|people|leadership|founders?|executives?|staff|directors?)\b"),
     re.compile(r"\b(?:about|company|who-we-are|our-story)\b"),
     re.compile(r"\b(?:contact|connect|get-in-touch)\b"),
-    re.compile(r"\b(?:products?|services?|solutions?|features?|pricing)\b"),
+    re.compile(r"\b(?:projects?|products?|services?|solutions?|features?|pricing)\b"),
 ]
 SKIP = re.compile(r"/(?:login|sign-?in|sign-?up|register|logout|account|reset|delete|unsubscribe|checkout)\b|\.(?:pdf|zip|png|jpg|svg)$", re.I)
 
 
 def link_priority(url: str) -> tuple[int, int, str]:
     path = urlsplit(url).path.lower().replace("_", "-")
+    if urlsplit(url).hostname.split(".")[0] in {"docs", "support", "help", "blog", "status"}:
+        return len(PRIORITIES), len(path), url
+    # A product guide about risk management isn't a management directory.
+    if path.rstrip("/").endswith(("/management", "/newsroom/information", "/newsroom/about", "/press/leadership")):
+        return 0, len(path), url
+    if path.rstrip("/").endswith(("/products", "/projects", "/portfolio", "/our-work")):
+        return 1, len(path), url
+    if path.rstrip("/").endswith(("/newsroom", "/press", "/media-kit")):
+        return 1, len(path), url
+    if path in ("", "/") and urlsplit(url).hostname.split(".")[0] in {"team", "people", "research", "leadership"}:
+        return 1, len(path), url
+    if re.search(r"/(?:guides|blog|customers|news|docs|tutorials|jobs)/", path):
+        return len(PRIORITIES), len(path), url
     rank = next((i for i, pattern in enumerate(PRIORITIES) if pattern.search(path)), len(PRIORITIES))
     return rank, len(path), url
 

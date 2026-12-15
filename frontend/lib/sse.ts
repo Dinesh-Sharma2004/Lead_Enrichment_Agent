@@ -22,8 +22,7 @@ export interface StreamCallbacks {
 export async function streamEnrichment(
   domains: string[],
   callbacks: StreamCallbacks,
-  signal?: AbortSignal,
-  websiteOnly = false
+  signal?: AbortSignal
 ): Promise<void> {
   let response: Response;
 
@@ -33,7 +32,7 @@ export async function streamEnrichment(
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ domains, website_only: websiteOnly }),
+      body: JSON.stringify({ domains }),
       signal,
       cache: "no-store",
     });

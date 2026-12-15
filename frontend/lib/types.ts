@@ -2,11 +2,15 @@ export interface Leader {
   name: string;
   role: string;
   linkedin_url?: string | null;
+  linkedin_source_url?: string | null;
+  linkedin_grounded?: boolean;
+  contact_points?: ContactPoint[];
   source_url: string;
   grounded: boolean;
 }
 
 export interface ProductOrService {
+  product_url?: string | null;
   name: string;
   description: string;
   source_url: string;

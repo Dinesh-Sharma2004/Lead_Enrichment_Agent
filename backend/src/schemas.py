@@ -1,23 +1,27 @@
 from typing import List, Optional
 from pydantic import BaseModel, Field
 
+class ContactPoint(BaseModel):
+    type: str = Field(default="Email", description="Type of contact (e.g., General Email, Sales Email, Support, Phone).")
+    value: str = Field(default="", min_length=1, description="The published email address, phone number or professional profile.")
+    source_url: str = Field(default="", min_length=1, description="The URL where this contact point was found.")
+    grounded: bool = Field(default=True, description="Whether this entry was verified against crawled page URLs.")
+
 class Leader(BaseModel):
     name: str = Field(default="", description="Full name of the leader or key team member.")
     role: str = Field(default="", description="Job title or role of the person.")
     linkedin_url: Optional[str] = Field(default=None, description="LinkedIn profile URL if available.")
+    linkedin_source_url: Optional[str] = None
+    linkedin_grounded: bool = True
+    contact_points: List[ContactPoint] = Field(default_factory=list, description="Contacts published for this person.")
     source_url: str = Field(default="", min_length=1, description="The specific URL where this leadership information was found.")
     grounded: bool = Field(default=True, description="Whether this entry was verified against crawled page URLs.")
 
 class ProductOrService(BaseModel):
+    product_url: Optional[str] = Field(default=None, description="Direct link on the company website, when published.")
     name: str = Field(default="", description="Name of the product or service.")
     description: str = Field(default="", min_length=1, description="Brief description of the product or service.")
     source_url: str = Field(default="", min_length=1, description="The URL where this product/service was described.")
-    grounded: bool = Field(default=True, description="Whether this entry was verified against crawled page URLs.")
-
-class ContactPoint(BaseModel):
-    type: str = Field(default="Email", description="Type of contact (e.g., General Email, Sales Email, Support, Phone).")
-    value: str = Field(default="", min_length=1, description="The email address or phone number.")
-    source_url: str = Field(default="", min_length=1, description="The URL where this contact point was found.")
     grounded: bool = Field(default=True, description="Whether this entry was verified against crawled page URLs.")
 
 class CompanyIntelligence(BaseModel):

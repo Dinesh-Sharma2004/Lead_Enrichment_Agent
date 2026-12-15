@@ -35,13 +35,14 @@ export function generateCompanyCsv(companies: CompanyIntelligence[]): string {
 
   for (const c of companies) {
     const productsStr = (c.products_services || [])
-      .map((p) => `${p.name}: ${p.description} (${p.source_url})`)
+      .map((p) => `${p.name}: ${p.description} (${p.source_url})${p.product_url ? " " + p.product_url : ""}`)
       .join(" | ");
 
     const leadershipStr = (c.leadership || [])
       .map((l) => {
-        const li = l.linkedin_url ? ` [LinkedIn: ${l.linkedin_url}]` : "";
-        return [l.name, l.role && `(${l.role})`, li.trim(), l.grounded === false && "[Unconfirmed]", l.source_url].filter(Boolean).join(" ");
+        const direct = (l.contact_points ?? []).map((point) => `${point.type}: ${point.value} (${point.source_url})`);
+        const li = l.linkedin_url ? `LinkedIn: ${l.linkedin_url}${l.linkedin_grounded === false ? " [Unconfirmed]" : ""}` : "";
+        return [l.name, l.role && `(${l.role})`, ...direct, li, l.linkedin_source_url !== l.linkedin_url && l.linkedin_source_url !== l.source_url && l.linkedin_source_url, l.grounded === false && "[Unconfirmed]", l.source_url].filter(Boolean).join(" ");
       })
       .join(" | ");
 

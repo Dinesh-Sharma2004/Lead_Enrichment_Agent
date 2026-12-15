@@ -20,9 +20,11 @@
 
 Enter a website or paste several websites, one per line. The app submits only the domain names. It checks team, leadership, about and contact pages first. It reads team cards, organization metadata and public email links before limiting the text passed to a model.
 
-By default, configured Groq extraction receives website excerpts. If no people are found and SerpAPI is enabled, the app can search by company name. Search-only matches are marked unconfirmed. Select **Website only** to skip both providers, or send `"website_only": true` to the streaming endpoint. This choice persists in the current page until changed or reloaded.
+Every run checks the website for roles and public contact details. Configured Groq extraction receives website excerpts. When SerpAPI is enabled, the agent automatically looks up missing LinkedIn profiles by person and company name, or searches by company when no people were found. Search matches are marked unconfirmed. The streaming API accepts only the domains list.
 
 **Complete** means the run found at least one supported detail. It does not guarantee every field was found. Use **Evidence** to check sources before contacting people.
+
+**Products & projects** shows up to eight offerings with website descriptions. Expand the list to see more. Under **People**, each person's published email, phone, or LinkedIn profile appears with their job title. Shared channels stay under **Company contacts**. External profile lookup checks up to ten people per company and requires a matching name, employer and role. Possible matches are marked unconfirmed. A manual LinkedIn search link is not a confirmed profile.
 
 ### Interfaces
 - **🖥️ Next.js Web Dashboard (`frontend/`):** Review streaming results, inspect sources and download JSON or CSV.
@@ -230,7 +232,7 @@ The root `vercel.json` is configured using the official Vercel Services syntax:
    - `GROQ_API_KEY` (Required): Your Groq API key.
    - `SERPAPI_API_KEY` (Optional): Your SerpAPI key.
    - `ENABLE_SERPAPI`: `True` (or `False`).
-   - `MAX_DOMAINS_PER_REQUEST`: `3`
+   - `MAX_DOMAINS_PER_REQUEST`: `10`
    - `BATCH_TIMEOUT_SECONDS`: `55`
 4. Click **Deploy**.
 
