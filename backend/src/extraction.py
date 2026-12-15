@@ -17,8 +17,10 @@ def clean_html(html: str) -> str:
     if not html:
         return ""
 
-    soup = BeautifulSoup(html, "html.parser")
+    return _clean_soup(BeautifulSoup(html, "html.parser"))
 
+
+def _clean_soup(soup: BeautifulSoup) -> str:
     # Remove unwanted tags
     for tag in soup(["script", "style", "svg", "nav", "footer", "header", "aside", "noscript", "iframe", "meta", "link"]):
         tag.decompose()
@@ -41,30 +43,18 @@ def clean_html(html: str) -> str:
     text = "\n".join(l for l in (ln.strip() for ln in text.splitlines()) if l)
     return text
 
-def is_blocked_page(html: str) -> bool:
-    """
-    Checks if an HTML string indicates a bot-blocked page or security challenge page.
-    Requires either a title match or (a body-text marker match and body text < 200 chars).
-    """
+
+def inspect_page(html: str) -> tuple[str, bool]:
+    """Read the title and clean the body once for blocking checks and extraction."""
     if not html:
-        return False
-
+        return "", False
     soup = BeautifulSoup(html, "html.parser")
-    title_text = soup.title.string.strip().lower() if (soup.title and soup.title.string) else ""
+    title = soup.title.string.strip().lower() if soup.title and soup.title.string else ""
+    text = _clean_soup(soup)
+    short_body = text.lower() if len(text) < 200 else ""
+    blocked = any(marker in title or marker in short_body for marker in BLOCKED_MARKERS)
+    return text, blocked
 
-    text = clean_html(html)
-    body_head_lower = text[:500].lower()
 
-    # 1. Check title tag match
-    for marker in BLOCKED_MARKERS:
-        if marker in title_text:
-            return True
-
-    # 2. Check visible body text match only if page text is short (< 200 chars)
-    if len(text) < 200:
-        for marker in BLOCKED_MARKERS:
-            if marker in body_head_lower:
-                return True
-
-    return False
-
+def is_blocked_page(html: str) -> bool:
+    return inspect_page(html)[1]

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, FocusEvent, PointerEvent, ReactNode, SetStateAction } from "react";
 import { ExternalLink, Info } from "lucide-react";
 
@@ -18,9 +18,11 @@ const SourcePreviewContext = createContext<{
   setActive: Dispatch<SetStateAction<ActiveSource>>;
 } | null>(null);
 
-export function SourcePreviewProvider({ children }: { children: ReactNode }) {
+export function SourcePreviewProvider({ children, view }: { children: ReactNode; view: string }) {
   const [active, setActive] = useState<ActiveSource>(null);
-  return <SourcePreviewContext.Provider value={{ active, setActive }}>{children}</SourcePreviewContext.Provider>;
+  useLayoutEffect(() => setActive(null), [view]);
+  const value = useMemo(() => ({ active, setActive }), [active]);
+  return <SourcePreviewContext.Provider value={value}>{children}</SourcePreviewContext.Provider>;
 }
 
 export function isValidHttpUrl(stringToTest?: string | null): boolean {
@@ -42,16 +44,16 @@ export function EvidenceBadge({ sourceUrl, grounded = true, label, title = "Sour
   const linkText = label || (address.length > 62 ? `${address.slice(0, 61)}…` : address);
 
   return (
-    <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
+    <span className="inline-flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 text-base">
       {prefix && <span className="text-slate-600">Source:</span>}
       <a
         href={sourceUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex max-w-full items-center gap-1 font-medium text-[var(--accent)] hover:underline"
+        className={`inline-flex min-w-0 items-center gap-1 font-semibold text-[var(--accent)] hover:underline ${prefix ? "max-w-[calc(100%-6.5rem)]" : "max-w-full"}`}
       >
-        <span className="break-all">{linkText}</span>
-        <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
+        <span className="truncate">{linkText}</span>
+        <ExternalLink className="h-4 w-4 shrink-0" aria-hidden />
       </a>
       {(linkText !== sourceUrl || !grounded) && <SourceDetails url={sourceUrl} grounded={grounded} title={title} />}
       {!grounded && <span className="text-amber-800">Unconfirmed source</span>}
@@ -146,14 +148,23 @@ function SourceDetails({ url, grounded, title }: { url: string; grounded: boolea
       setActive((current) => current?.id === id ? null : current);
     };
 
+    let frame = 0;
+    const schedulePosition = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        position();
+      });
+    };
     position();
-    window.addEventListener("resize", position);
-    window.addEventListener("scroll", position, true);
+    window.addEventListener("resize", schedulePosition);
+    window.addEventListener("scroll", schedulePosition, true);
     document.addEventListener("keydown", dismiss);
     document.addEventListener("pointerdown", dismissOutside);
     return () => {
-      window.removeEventListener("resize", position);
-      window.removeEventListener("scroll", position, true);
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", schedulePosition);
+      window.removeEventListener("scroll", schedulePosition, true);
       document.removeEventListener("keydown", dismiss);
       document.removeEventListener("pointerdown", dismissOutside);
     };
@@ -171,7 +182,7 @@ function SourceDetails({ url, grounded, title }: { url: string; grounded: boolea
       <button
         ref={trigger}
         type="button"
-        className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-slate-600 hover:bg-blue-50 hover:text-[var(--accent)] active:bg-blue-100 lg:h-7 lg:w-7"
+        className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-slate-600 hover:bg-blue-50 hover:text-[var(--accent)] active:bg-blue-100 lg:h-8 lg:w-8"
         aria-label="Source details"
         aria-expanded={open}
         aria-controls={open ? id : undefined}

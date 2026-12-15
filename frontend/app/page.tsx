@@ -164,7 +164,7 @@ export default function Home() {
   };
 
   return (
-    <main className={`flex min-h-dvh flex-col ${showDomainInput ? "" : "lg:h-dvh"}`}>
+    <main className={`flex h-dvh flex-col ${showDomainInput ? "" : "min-h-[24rem]"}`}>
       <header className="sticky top-0 z-40 shrink-0 border-b border-slate-200 bg-white">
         <div className="flex h-14 items-center gap-3 px-4 sm:gap-6 sm:px-7">
           <h1 className="page-enter flex min-w-0 items-center gap-2 text-sm font-bold tracking-tight sm:gap-3 sm:text-xl">
@@ -189,7 +189,7 @@ export default function Home() {
         </div>
       </header>
 
-      <div ref={entryRef} hidden={!showDomainInput} className="shrink-0">
+      <div ref={entryRef} hidden={!showDomainInput} className="min-h-0 flex-1 overflow-y-auto bg-[#eff4fc] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {showDomainInput && <DomainInput
           onBack={!isLoading && statusItems.length ? openReview : undefined}
           onCancel={handleCancel}

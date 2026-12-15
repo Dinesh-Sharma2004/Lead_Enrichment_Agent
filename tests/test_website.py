@@ -1,16 +1,45 @@
 import asyncio
+from threading import get_ident
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from aiohttp.resolver import ThreadedResolver
 
-from src import agent, llm
+from src import agent, browser, llm
 from src.browser import BrowserManager, PageResult
 from src.network import PublicResolver, domain_name, source_url
 from src.website import site_facts
 
 HOME = "https://example.com/"
+
+
+def test_enrichment_reuses_page_text_and_parses_off_event_loop(monkeypatch):
+    monkeypatch.setattr(llm, "GROQ_API_KEY", None)
+    monkeypatch.setattr(agent, "ENABLE_SERPAPI", False)
+    manager = BrowserManager()
+    page = PageResult(HOME, '<title>Example</title><main>Example Labs builds research software.</main>')
+    monkeypatch.setattr(manager, "_fetch", AsyncMock(return_value=page))
+    monkeypatch.setattr(agent, "clean_html", MagicMock(side_effect=AssertionError("Page already cleaned")))
+    loop_thread = get_ident()
+    workers = {}
+
+    def observe(module, name):
+        original = getattr(module, name)
+
+        def tracked(*args):
+            workers[name] = get_ident()
+            return original(*args)
+
+        monkeypatch.setattr(module, name, tracked)
+
+    observe(browser, "inspect_page")
+    observe(agent, "site_facts")
+    observe(agent, "discover_links")
+    asyncio.run(agent.process_domain("example.com", manager))
+    assert "Example Labs" in page.text
+    assert set(workers) == {"inspect_page", "site_facts", "discover_links"}
+    assert loop_thread not in workers.values()
 
 
 def test_late_team_survives_model_failure_and_redirect(monkeypatch):

@@ -12,10 +12,10 @@
 body {
   color: var(--ink);
   background: #fff;
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
-:where(button, a, textarea, summary):focus-visible {
+:where(button, a, textarea, summary, select, [data-section]):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -126,13 +126,19 @@ button.company-row:is(:hover, :focus-visible, [aria-current="true"]) .company-ch
   animation: domain-finished 450ms ease-out;
 }
 
+.record-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17.5rem), 1fr));
+  gap: 0.75rem;
+}
+
 .review-tabs::after {
   content: "";
   position: absolute;
   bottom: 0;
   left: 0;
   width: 50%;
-  height: 3px;
+  height: 4px;
   background: var(--accent);
   transition: transform 150ms ease;
   pointer-events: none;

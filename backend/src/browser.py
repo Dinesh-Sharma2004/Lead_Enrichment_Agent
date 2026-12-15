@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from urllib.parse import urljoin, urlsplit
 from .network import PublicResolver, public_url, source_url
 from .logger import get_logger
-from .extraction import clean_html, is_blocked_page
+from .extraction import inspect_page
 from .config import PAGE_HYDRATION_TIMEOUT_MS
 
 logger = get_logger(__name__)
@@ -21,6 +21,7 @@ class PageResult:
     html: str
     blocked: bool = False
     status: int = 200
+    text: str | None = None
 
 class BrowserManager:
     def __init__(self, max_concurrent: int = 3, timeout_seconds: int = 30):
@@ -115,9 +116,10 @@ class BrowserManager:
             await page.goto(result.final_url, wait_until="domcontentloaded", timeout=self.timeout)
             await page.wait_for_timeout(PAGE_HYDRATION_TIMEOUT_MS)
             rendered = await page.content()
-            if len(rendered) <= 4_000_000 and len(clean_html(rendered)) > len(clean_html(result.html)):
-                result.html = rendered
-                result.blocked = is_blocked_page(rendered)
+            if len(rendered) <= 4_000_000:
+                text, blocked = await asyncio.to_thread(inspect_page, rendered)
+                if len(text) > len(result.text or ""):
+                    result.html, result.text, result.blocked = rendered, text, blocked
         finally:
             await context.close()
 
@@ -128,8 +130,8 @@ class BrowserManager:
             result = await self._fetch(session, url, 4_000_000)
             if not result.html:
                 return result
-            result.blocked = is_blocked_page(result.html)
-            if self.browser and not result.blocked and len(clean_html(result.html)) < 250:
+            result.text, result.blocked = await asyncio.to_thread(inspect_page, result.html)
+            if self.browser and not result.blocked and len(result.text) < 250:
                 try:
                     await self._render_shell(session, result)
                 except Exception as error:

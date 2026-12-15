@@ -1,10 +1,11 @@
 "use client";
 
 import { CheckCircle2, ChevronRight, LoaderCircle, Clock3, XCircle } from "lucide-react";
-import type { MouseEvent } from "react";
+import type { MouseEvent, RefObject } from "react";
 import type { BatchStatus, CompanyIntelligence, DomainProcessingStage, DomainStatusItem } from "@/lib/types";
 
 interface ProcessingStatusProps {
+  listRef: RefObject<HTMLDivElement>;
   items: DomainStatusItem[];
   companies: CompanyIntelligence[];
   status: BatchStatus;
@@ -36,11 +37,11 @@ export function DomainStatusBadge({ stage, status }: { stage: DomainProcessingSt
   );
 }
 
-export function ProcessingStatus({ items, companies, status, selectedDomain, onSelect }: ProcessingStatusProps) {
+export function ProcessingStatus({ listRef, items, companies, status, selectedDomain, onSelect }: ProcessingStatusProps) {
   const byDomain = new Map(companies.map((company) => [company.domain, company]));
 
   return (
-    <div className="min-h-0 flex-1 lg:overflow-y-auto lg:overscroll-contain">
+    <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       {items.length ? (
         <ul className="divide-y divide-slate-200 border-b border-slate-200">
           {items.map((item) => {
@@ -48,14 +49,14 @@ export function ProcessingStatus({ items, companies, status, selectedDomain, onS
             const reachable = company?.leadership.filter((person) => (person.linkedin_url && (person.linkedin_grounded ?? person.grounded)) || person.contact_points?.length).length ?? 0;
             const content = (
               <>
-                <span className="min-w-0 break-all text-sm sm:text-base">
+                <span className="min-w-0 break-words text-base">
                   {company?.company_name && company.company_name !== item.domain && (
                     <span className="sr-only">{company.company_name}, </span>
                   )}
                   {item.domain}
-                  {company && item.stage === "Completed" && (
-                    <span className="mt-1 block text-xs font-medium text-slate-700">
-                      {company.leadership.length} {company.leadership.length === 1 ? "person" : "people"} · {reachable} with published contacts
+                  {company && company.leadership.length > 0 && item.stage === "Completed" && (
+                    <span className="mt-1 block text-sm font-medium leading-tight text-slate-700">
+                      {reachable} of {company.leadership.length} with contacts
                     </span>
                   )}
                 </span>

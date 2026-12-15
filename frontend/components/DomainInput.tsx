@@ -92,7 +92,7 @@ export function DomainInput({ onEnrich, profileSearchAvailable, isLoading, maxDo
   }
 
   return (
-    <div className="min-h-[calc(100dvh-3.5rem)] bg-[#eff4fc] pb-12">
+    <div className="pb-2 sm:pb-4">
       <div className="entry-hero">
         <div className="relative mx-auto max-w-4xl px-5 pb-12 pt-4 sm:px-8 sm:pb-16 sm:pt-7">
           <div className="page-enter relative z-10 max-w-xl">

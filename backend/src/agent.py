@@ -1,7 +1,7 @@
 import asyncio
 from collections import Counter
 
-from .browser import BrowserManager
+from .browser import BrowserManager, PageResult
 from .contacts import roles_match, separate_shared_contacts
 from .config import MAX_PAGES_PER_DOMAIN, ENABLE_SERPAPI
 from .discovery import discover_links, link_priority, same_site
@@ -55,6 +55,13 @@ async def find_missing_profiles(intel: CompanyIntelligence) -> None:
     await asyncio.gather(*(lookup(name) for name in names[:10]))
 
 
+def _read_page(page: PageResult, company_name: str):
+    text = page.text if page.text is not None else clean_html(page.html)
+    facts = site_facts(page.html, page.final_url, company_name)
+    links, emails = discover_links(page.final_url, page.html)
+    return text, facts, links, emails
+
+
 async def process_domain(domain: str, browser_manager: BrowserManager) -> CompanyIntelligence:
     domain = domain_name(domain)
     home = await browser_manager.get_page_content(f"https://{domain}")
@@ -83,9 +90,9 @@ async def process_domain(domain: str, browser_manager: BrowserManager) -> Compan
         if not page.html or page.blocked or url in pages or not same_site(home.final_url, url):
             continue
         visited.add(url.rstrip("/"))
-        pages[url] = clean_html(page.html)
-        facts[url] = site_facts(page.html, url, facts[home.final_url][0] if facts else "")
-        links, emails[url] = discover_links(url, page.html)
+        pages[url], facts[url], links, emails[url] = await asyncio.to_thread(
+            _read_page, page, facts[home.final_url][0] if facts else ""
+        )
         pending.update(link for link in links if link.rstrip("/") not in visited
                        and same_site(home.final_url, link) and link_priority(link)[0] < 4)
 
