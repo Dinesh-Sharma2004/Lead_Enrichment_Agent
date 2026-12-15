@@ -37,11 +37,11 @@ body {
 
 .entry-orbit {
   position: absolute;
-  top: calc(50% - 30px);
+  top: calc(50% - 20px);
   right: 4rem;
   width: 210px;
   aspect-ratio: 1;
-  transform: translateY(-50%);
+  transform: translateY(-50%) scale(0.55);
   place-items: center;
   color: white;
   border: 1px solid #80beff90;

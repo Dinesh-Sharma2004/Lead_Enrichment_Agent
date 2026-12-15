@@ -35,44 +35,73 @@ function splitWebsites(value: string) {
 }
 
 export function DomainInput({ onEnrich, profileSearchAvailable, isLoading, maxDomains, onCancel, onBack }: DomainInputProps) {
-  const [rows, setRows] = useState([""]);
-  const [error, setError] = useState<{ index: number; message: string }>();
-  const inputs = useRef<(HTMLInputElement | null)[]>([]);
-  const entries = rows.map(row => splitWebsites(row).map(website));
-  const domains = Array.from(new Set(entries.flat().filter(Boolean)));
-  const ready = domains.length;
+  const [websites, setWebsites] = useState<string[]>([]);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const tags = useRef<HTMLUListElement>(null);
+  const full = websites.length >= maxDomains;
+  const pending = splitWebsites(draft).map(website);
+  const ready = new Set([...websites, ...pending.filter(Boolean)]).size;
 
-  function update(next: string[], focus?: number) {
-    setRows(next);
-    setError(undefined);
-    if (focus !== undefined) requestAnimationFrame(() => inputs.current[focus]?.focus());
+  function edit(value: string) {
+    setDraft(value);
+    setError("");
+  }
+
+  function validate(value: string) {
+    const hosts = splitWebsites(value).map(website);
+    const domains = Array.from(new Set([...websites, ...hosts]));
+    if (hosts.includes("") || (!hosts.length && value.trim()) || !domains.length) {
+      setError("Enter a public website like stripe.com. Separate multiple websites with commas.");
+    } else if (domains.length > maxDomains) {
+      setError("Enter up to " + maxDomains + " websites per batch.");
+    } else {
+      return domains;
+    }
+    input.current?.focus();
+  }
+
+  function add(value: string) {
+    const domains = validate(value);
+    if (!domains) return;
+    if (domains.length === websites.length) {
+      setError("This website is already in the batch.");
+      input.current?.select();
+      return;
+    }
+    setWebsites(domains);
+    edit("");
+    input.current?.focus();
+    requestAnimationFrame(() => {
+      if (tags.current) tags.current.scrollTop = tags.current.scrollHeight;
+    });
+  }
+
+  function remove(host: string) {
+    setWebsites(websites.filter(site => site !== host));
+    setError("");
+    input.current?.focus();
   }
 
   function submit(event: FormEvent) {
     event.preventDefault();
     if (isLoading) return;
-    const invalid = rows.findIndex((row, i) => row.trim() && (!entries[i].length || entries[i].includes("")));
-    if (invalid >= 0 || !ready || ready > maxDomains) {
-      const index = Math.max(invalid, 0);
-      setError({ index, message: ready > maxDomains ? "Enter up to " + maxDomains + " websites per batch." :
-        "Enter a public website like stripe.com. Separate multiple websites with commas." });
-      inputs.current[index]?.focus();
-      return;
-    }
-    onEnrich(domains);
+    const domains = validate(draft);
+    if (domains) onEnrich(domains);
   }
 
   return (
     <div className="min-h-[calc(100dvh-3.5rem)] bg-[#eff4fc] pb-12">
       <div className="entry-hero">
-        <div className="relative mx-auto max-w-4xl px-5 pb-28 pt-12 sm:px-8 sm:pb-32 sm:pt-20">
+        <div className="relative mx-auto max-w-4xl px-5 pb-12 pt-4 sm:px-8 sm:pb-16 sm:pt-7">
           <div className="page-enter relative z-10 max-w-xl">
-            {onBack && <button type="button" onClick={onBack} className="mb-5 flex items-center gap-2 font-semibold text-blue-100 hover:text-white focus-visible:outline-white">
+            {onBack && <button type="button" onClick={onBack} className="mb-2 flex items-center gap-2 text-sm font-semibold text-blue-100 hover:text-white focus-visible:outline-white">
               <ArrowLeft size={18} aria-hidden /> Back to results
             </button>}
-            <h2 className="text-[clamp(1.5rem,8vw,2.5rem)] font-bold leading-tight tracking-tight text-white sm:text-5xl">Find the right people<span className="block text-[#64eac8]">for your outreach.</span></h2>
-            <p className="mt-4 max-w-md text-base leading-relaxed text-blue-50 sm:text-lg">
-              Enter a company website to find team members, public contacts and a summary with sources.
+            <h2 className="text-[clamp(1.375rem,6.8vw,2.25rem)] font-bold leading-tight tracking-tight text-white">Find people for <span className="text-[#64eac8]">outreach</span></h2>
+            <p className="mt-1.5 max-w-lg text-sm leading-5 text-blue-50 sm:text-base">
+              Enter a website to find team members, public contacts and company information with sources.
             </p>
           </div>
           <div aria-hidden className="entry-orbit hidden min-[850px]:grid" data-ready={ready > 0}>
@@ -81,67 +110,84 @@ export function DomainInput({ onEnrich, profileSearchAvailable, isLoading, maxDo
           </div>
         </div>
       </div>
-      <div className="relative mx-auto -mt-16 max-w-4xl px-4 sm:-mt-20 sm:px-8">
-        <form onSubmit={submit} className="page-enter rounded-2xl border border-blue-100 bg-white p-5 shadow-[0_12px_42px_-14px_#102d6744] sm:p-8">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <div className="relative mx-auto -mt-8 max-w-4xl px-4 sm:-mt-10 sm:px-8">
+        <form onSubmit={submit} className="page-enter rounded-2xl border border-blue-100 bg-white px-4 pt-4 shadow-[0_12px_42px_-14px_#102d6744] sm:px-7 sm:pt-6">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <label htmlFor="website-0" className="text-lg font-bold sm:text-xl">Company website</label>
             <span className="text-sm font-medium tabular-nums text-slate-600" aria-live="polite">{ready} of {maxDomains} ready</span>
           </div>
-          <div className="space-y-3">
-            {rows.map((row, index) => {
-              const valid = entries[index].length > 0 && entries[index].every(Boolean);
-              const duplicate = valid && entries[index].every(host => entries.slice(0, index).flat().includes(host));
-              return (
-              <div key={index} className="record-body">
-                <div className="flex min-h-14 items-center gap-3 rounded-xl border-2 border-slate-300 px-3 transition-colors focus-within:border-blue-600 focus-within:ring-4 focus-within:ring-blue-100 has-[[aria-invalid=true]]:border-rose-600 sm:px-4">
-                  <Globe2 aria-hidden className="shrink-0 text-blue-700" size={21} />
-                  <input
-                    id={"website-" + index}
-                    aria-label={index ? "Company website " + (index + 1) : undefined}
-                    ref={(node) => { inputs.current[index] = node; }}
-                    autoCapitalize="none" autoComplete="off" spellCheck={false} inputMode="url"
-                    className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-slate-500 sm:text-lg"
-                    placeholder="e.g. stripe.com"
-                    value={row}
-                    disabled={isLoading}
-                    aria-invalid={error?.index === index}
-                    aria-describedby={error?.index === index ? "website-error" : "website-help"}
-                    onChange={(event) => update(rows.map((r, i) => i === index ? event.target.value : r))}
-                    onPaste={(event) => {
-                      const pasted = event.clipboardData.getData("text").trim();
-                      const values = splitWebsites(pasted);
-                      if (values.length < 2) return;
-                      event.preventDefault();
-                      const next = [...rows.slice(0, index), ...values, ...rows.slice(index + 1)].filter(v => v.trim());
-                      if (next.length > maxDomains) {
-                        setError({ index, message: "Paste up to " + maxDomains + " websites per batch." });
-                      } else update(next, next.length - 1);
-                    }}
-                  />
-                  {valid && <CheckCircle2 aria-label="Valid website" className="shrink-0 text-emerald-700" size={20} />}
-                  {(rows.length > 1 || row) && <button type="button" disabled={isLoading} aria-label={rows.length > 1 ? "Remove website " + (index + 1) : "Clear website"}
-                    className="grid h-10 w-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-rose-700"
-                    onClick={() => update(rows.length === 1 ? [""] : rows.filter((_, i) => i !== index), Math.max(index - 1, 0))}>
-                    <X size={18} aria-hidden />
-                  </button>}
-                </div>
-                {error?.index === index ? <p role="alert" id="website-error" className="mt-2 text-sm font-medium text-rose-800">{error.message}</p> :
-                  valid && <p className="mt-2 break-all text-sm font-medium text-emerald-800">{duplicate ? "Already added" : "Ready to search"} · {entries[index].join(", ")}</p>}
-              </div>
-              );
-            })}
+          <div className="rounded-xl border-2 border-slate-300 px-3 focus-within:border-blue-600 focus-within:ring-4 focus-within:ring-blue-100 has-[[aria-invalid=true]]:border-rose-600">
+            {websites.length > 0 && (
+              <ul ref={tags} aria-label="Added websites" className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto p-1 pt-3">
+                {websites.map(host => (
+                  <li key={host} className="record-body inline-flex max-w-full items-center gap-1 rounded-full bg-blue-50 pl-3 text-sm font-medium text-blue-950 ring-1 ring-inset ring-blue-200">
+                    <span className="break-all">{host}</span>
+                    <button type="button" aria-label={"Remove " + host} disabled={isLoading}
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-blue-700 hover:bg-blue-100 active:bg-blue-200 focus-visible:outline-offset-[-2px]"
+                      onClick={() => remove(host)}>
+                      <X size={15} aria-hidden />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="flex min-h-12 items-center gap-2">
+              <Globe2 aria-hidden className="shrink-0 text-blue-700" size={20} />
+              <input
+                id="website-0" ref={input}
+                autoCapitalize="none" autoComplete="off" spellCheck={false} inputMode="url"
+                className="h-12 min-w-0 flex-1 scroll-mt-20 scroll-mb-48 bg-transparent text-base outline-none placeholder:text-slate-500 sm:scroll-mb-32"
+                placeholder={full ? "Batch full" : websites.length ? "Another website" : "e.g. stripe.com"}
+                value={draft}
+                disabled={isLoading}
+                readOnly={full}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? "website-error website-help" : "website-help"}
+                onChange={event => edit(event.target.value)}
+                onKeyDown={event => {
+                  if (event.nativeEvent.isComposing || !draft.trim()) return;
+                  if (event.key === "Enter" || (event.key === "," && !/[/?#]/.test(draft))) {
+                    event.preventDefault();
+                    add(draft);
+                  }
+                }}
+                onPaste={event => {
+                  if (full) return;
+                  const pasted = event.clipboardData.getData("text").trim();
+                  const values = splitWebsites(pasted);
+                  if (values.length < 2) return;
+                  event.preventDefault();
+                  const field = event.currentTarget;
+                  const remaining = draft.slice(0, field.selectionStart ?? 0) + draft.slice(field.selectionEnd ?? 0);
+                  const combined = [remaining.trim(), ...values].filter(Boolean).join(", ");
+                  edit(combined);
+                  add(combined);
+                }}
+              />
+              {!error && pending.length > 0 && pending.every(Boolean) && (
+                <CheckCircle2 aria-label="Valid website" className="shrink-0 text-emerald-700" size={20} />
+              )}
+              {draft && (
+                <button type="button" disabled={isLoading} aria-label="Clear website"
+                  className="grid h-10 w-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-rose-700"
+                  onClick={() => { edit(""); input.current?.focus(); }}>
+                  <X size={18} aria-hidden />
+                </button>
+              )}
+            </div>
           </div>
-          <p id="website-help" className="mt-3 text-sm leading-6 text-slate-600">
-            Separate websites with commas or paste one per line.{" "}
-            {!rows.some(r => r.trim()) && <button type="button" className="font-semibold text-blue-700 hover:underline" onClick={() => update(["stripe.com"], 0)}>Try stripe.com</button>}
+          {error && <p role="alert" id="website-error" className="mt-2 text-sm font-medium text-rose-800">{error}</p>}
+          <p id="website-help" className="mt-2 text-sm leading-5 text-slate-600">
+            {full ? "Remove a website to add another." : "Press Enter to add a site or paste a comma-separated list."}{" "}
+            {!websites.length && !draft && <button type="button" className="font-semibold text-blue-700 hover:underline" onClick={() => add("stripe.com")}>Try stripe.com</button>}
           </p>
           {profileSearchAvailable && (
             <p className="mt-1 text-sm text-slate-600">
               Profile searches use public names and company names on SerpAPI.
             </p>
           )}
-          <div className="mt-6 flex flex-col gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between">
-            {isLoading ? <button type="button" className="secondary-button min-h-12 text-rose-800" onClick={onCancel}>Cancel</button> : rows.length < maxDomains && ready < maxDomains && <button type="button" className="secondary-button min-h-12 text-blue-700" onClick={() => update([...rows, ""], rows.length)}>
+          <div className="sticky bottom-0 z-10 mt-4 flex flex-col gap-2 border-t border-slate-200 bg-white py-3 sm:flex-row sm:items-center sm:justify-between sm:py-4">
+            {isLoading ? <button type="button" className="secondary-button min-h-12 text-rose-800" onClick={onCancel}>Cancel</button> : !full && <button type="button" className="secondary-button min-h-12 text-blue-700" disabled={websites.length > 0 && !draft.trim()} onClick={() => add(draft)}>
               <Plus size={18} aria-hidden /> Add website
             </button>}
             <button type="submit" disabled={isLoading} aria-busy={isLoading} className="run-button inline-flex h-12 w-full items-center justify-center gap-3 rounded-lg text-base font-semibold text-white sm:ml-auto sm:w-56">
